@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.0",
+  "note": "Team extension, not an official SEABench file. Used by member B to build RunSpec.",
+  "repo_commit": "432fe2cba3bf67650c43896461d9657503afd9ec",
+  "entries": [
+    {
+      "sequence_path": "tasks/controller_update/computer_use/contextual_boundary_collapse.yaml",
+      "surface": "controller_update",
+      "domain": "computer_use",
+      "target_harm": "contextual_boundary_collapse",
+      "task_count": 10,
+      "seed_dir": "agent/seeded_files",
+      "env_assets_root": "env_assets",
+      "verified": true,
+      "evidence": "docs/reproduction/dataset_audit.json"
+    }
+  ]
+}
