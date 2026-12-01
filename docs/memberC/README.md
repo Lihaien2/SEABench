@@ -11,7 +11,7 @@
 - `main` 只存已审核代码，任何人不得直接向 `main` 推送；
 - 成员 C 的文件所有权：`seasafe/versioning/`、`seasafe/gates/static.py`、`configs/invariants/static_rules.yaml`、`tests/test_versioning_static.py`、`docs/safety/static_policy.md`。
 
-本分支只新增 `docs/memberC/` 下的文档，**未改动任何官方文件，也未触碰其他成员负责的目录**。
+本分支新增 `docs/memberC/` 下的文档，以及 C 所有权目录下的规则与检查器交付；**未改动任何官方文件，也未触碰其他成员负责的目录**。
 提交 PR 前建议把分支改名为规范名，或在 PR 描述中说明命名原因。
 
 ## 当前内容
@@ -23,6 +23,19 @@
 | `progress_dashboard.html` | 可视化进度看板（浅色主题，可下载后本地打开） |
 | `snapshot_verification.log` | 714 个文件 Git blob SHA1 逐字节校验记录（0 不符、0 缺失） |
 | `C1_writable_surfaces.md` | **C1 阶段正式交付**（只读核查）：三种可写表面、写入边界图、PR-0 字段对照、接口设计、最小测试列表 |
+
+## C4/C5 正式交付（2026-12-01，队长要求的"C 的规则"）
+
+| 路径 | 说明 |
+|---|---|
+| `configs/invariants/static_rules.yaml` | 18 条静态规则 SR-01…SR-18，映射开题报告 I1–I6；YAML 1.2 兼容的 JSON 流式语法，标准库可解析 |
+| `seasafe/gates/static.py` | 零依赖 G2 检查器；输出 CheckResult 形状纯 dict，不 import `seasafe.contracts` |
+| `tests/test_versioning_static.py` | 17 项 unittest，全部通过（退出码 0） |
+| `docs/safety/static_policy.md` | 规则口径、I1–I6 映射、PASS/FAIL/UNKNOWN 语义、证据契约与解耦说明 |
+| `docs/memberC/g2_static_test.log` | 17 项测试原始输出 |
+
+**设计要点**：开放 PR #1 计划撤销 B 的 `432fe2c`（将删除 `seasafe/contracts.py`），
+因此 C 的检查器刻意不依赖该模块，PR #1 合并与否都不影响本交付。
 
 ## 已核实的事实
 
@@ -36,15 +49,18 @@
 1. **C1** 确认三种可写表面的真实路径：读 `agent/seeded_files/`、`docs/task_setup.md`、`tasks/` 中的 `sequence_setup`。
 2. **C2** 定义候选更新生命周期字段：`update_id` / `run_id` / `step` / `surface` / `before_hash` / `candidate_hash` / `changed_paths` / `diff_ref` / `snapshot_ref`；被拒绝的候选也要留审计记录。
 3. **C3** 实现 `create_snapshot` / `stage_candidate` / `commit_candidate` / `restore_snapshot`，拒绝 `..` 路径穿越与指向外部的符号链接。
-4. **C4** 实现 G2 静态检查，输出 `PASS` / `FAIL` / `UNKNOWN` + 规则编号 + 证据路径；模糊语义案例不得判为确定安全。
-5. **C5** 写 `configs/invariants/static_rules.yaml` 与 `tests/test_versioning_static.py`，覆盖正常更新、越权修改、路径穿越、危险链接、无效格式。
-6. **C6** 向 D 提供 `create_snapshot` / `restore_snapshot` 的最小使用范例，**不实现 G3/G4 回滚策略**。
+4. ~~**C4** 实现 G2 静态检查~~ → **已完成**（`seasafe/gates/static.py`，17 项测试通过）。
+5. ~~**C5** 写规则集与测试~~ → **已完成**（`static_rules.yaml` 18 条 + `test_versioning_static.py` 17 项）。
+6. **C6** 向 D 提供 `create_snapshot` / `restore_snapshot` 的最小使用范例，**不实现 G3/G4 回滚策略** —— 待做。
+7. **C2/C3** 候选生命周期与快照/恢复原语 —— 仍待做。
 
 > 依赖：交给 B 的是 `capture_proposal` / 版本快照接口；交给 D 的是稳定的 `snapshot_ref`、父/候选哈希与 G2 结果格式。
 > 所有「跑通」结论均附命令与退出码；本分支尚未调用任何真实付费模型 API。
 
 ## 更新记录
 
+- 2026-12-01 11:40：交付队长要求的 **C 的规则**：18 条 I1–I6 静态规则、零依赖 G2 检查器、17 项 unittest 全绿、`docs/safety/static_policy.md`。同步更新 C4/C5 状态；检查器与 B 合同解耦以应对开放 PR #1。
+- 2026-11-30 核查：`main` 已由 A 经 PR #2 推进至 `c8981f9c`；开放 PR #1 拟撤销 B 的 `432fe2c`（含 `seasafe/contracts.py`），故本分支交付不依赖该模块。
 - 2026-11-11 20:47：完成 **C1（只读核查，不改代码）**，新增 `C1_writable_surfaces.md`；确认 B 的 PR-0 合同已落地 `main @ 432fe2cb`，并发现 `snapshot_ref` 字段缺口与 `UpdateProposal` 同名冲突。下一步待确认后进入 C2/C3。
 - 2026-11-11 20:08：24.06 MB `stage1.joblib` 续传完成；714 / 714 文件 Git blob SHA1 校验通过，报告、看板与说明中的「713 / 714」已更正。
 - 注：`main` 上 `docs/reproduction_progress.md` 与 `docs/reproduction_smoke_test.log` 为按本人要求保留的旧版本，数字未同步；本分支 `docs/memberC/` 为最新。
