@@ -1,40 +1,39 @@
 # 成员 B 工作状态
 
-最近更新：2026-11-11（Asia/Shanghai）
+最近更新：2026-12-15 02:20（Asia/Shanghai）
 
 | 项目 | 当前情况 |
 |---|---|
-| 阶段 | PR-0 合同已实现；正在同一分支推进离线 G0/G1 runner 与记录层，主分支恢复并行处理 |
-| 当前开发分支 | `feat/b-paired-runner`，本地与远端均包含合同提交；远端分支已确认存在 |
-| PR-0 基线 | 工作开始前的 `main` 为 `8772b2fc7802f1f9a2af4411218f5bde9017e55a` |
-| 当前远端 `main` | `432fe2cba3bf67650c43896461d9657503afd9ec`，包含误推的 PR-0 合同提交；待恢复 PR 审阅和合并 |
-| 当前 PR | [恢复 main 的 draft PR #1](https://github.com/Lihaien2/SEABench/pull/1)，分支 `revert/b-paired-runner-main-restore`，提交 `bbca3521b098adbceda4d70055ba06cfac3ff710` |
-| PR-0 状态 | 合同代码已提交到远端功能分支；当前未单独开 PR。PR #1 合并后再从干净基线重建完整可审阅分支，避免 diff 隐藏首个合同提交 |
-| 验证级别 | Windows Python 3.13.7：合同单测 7 项通过；`git diff --check` 通过；未运行模型、Ubuntu、完整 smoke test 或真实实验 |
-| 卡点与影响 | PR #1 需要另一位组员审阅并合并；这不阻止当前分支继续实现和离线验证，但合并前不发布不完整的 PR-0 diff，也不向 `main` 推送 |
-| 下一步 | 在当前分支实现 fake G0/G1 配对编排、隔离目录和 JSONL/SQLite 记录；通过 fake 集成后整理完整 PR diff |
-| 负责人需要安排 | 请安排一位组员审阅并在确认后合并 [PR #1](https://github.com/Lihaien2/SEABench/pull/1)，以恢复团队约定的主分支状态 |
+| 阶段 | 离线 G0/G1 配对 runner 与记录层已实现，用 fake adapter 通过集成验证；真实上游适配未开始 |
+| 当前开发分支 | `feat/b-paired-runner`，已 rebase 到 `main @ 4f0d4a8`，3 个提交在上（合同说明、状态记录、runner） |
+| 合同状态 | **已冻结**：PR #1 关闭未合并，`main` 保留 `432fe2c` 的合同；详见 [contracts.md](./contracts.md) 冻结状态一节 |
+| 主分支恢复 | [PR #1](https://github.com/Lihaien2/SEABench/pull/1) 于 2026-12-15 02:16 关闭（unmerged）；善后分支 `revert/b-paired-runner-main-restore` 已删除 |
+| 验证级别 | Windows Python 3.13.7：**全量 58 passed / 1 skipped，退出码 0**（A 的审计测试 + B 的合同与 runner 测试 + C 的版本与静态门控测试同框通过）；未运行模型、未跑仓库完整 smoke test、无真实实验 |
+| 卡点与影响 | `github.com:443` 直连不通（`api.github.com` 正常），推送需临时走本机代理；`.pytest_cache/`、`.pytest_tmp_b/` 权限被拒导致默认 `tmp_path` 报错，需 `--basetemp` 覆盖 |
+| 下一步 | 把 `PairedRunner` 的执行适配接到真实 `runtime/` task loader 与 `Session`；G1 侧调用 C 的 `capture_proposal` / `create_snapshot`；整理完整 PR diff 供组员审阅 |
+| 负责人需要安排 | rebase 后需要一次 `--force-with-lease` 推送才能更新远端分支；PR-0 字段追加（`TaskResult.effective_surface`）随 runner PR 进入 `main` |
 
-## PR-0 已实现范围
+## 本阶段已实现范围
 
-- 新增五个团队公共记录合同：`RunSpec`、`UpdateProposal`、`CheckResult`、`GateOutcome`、`TaskResult`。
-- 定义实验组、检查状态、门控动作、任务状态和费用类别枚举；未知评分和费用保留为空值，并要求明确原因。
-- 提供严格的字典/JSON 序列化与反序列化；拒绝未知字段、缺失必需字段和无效枚举。
-- 添加合同字段说明和序列化测试。G0/G1 runner、事件日志、SQLite、官方适配、C/D 钩子均未开始。
+- `seasafe/runner.py`：`PairedRunner` 做配对校验（一对必须恰好一个 G0 一个 G1，序列/模型/种子/配置哈希/配对元数据一致，`run_id` 与输出目录不同）、每个 `run_id` 独立 `workspace/` 与 `outputs/`、按 `pair_id` SHA-256 首位确定可复现 arm 执行顺序、基础设施失败即停止该配对且不自动重试。
+- `seasafe/records.py`：`EventStore` 以 `events.jsonl` 为事实源，`index.sqlite3` 为可 `rebuild_index()` 重建的查询索引；截断的尾记录被识别，非 JSON 值拒绝写入。
+- `seasafe/fake.py`：`FakeExecutionAdapter` 在无模型、无 provider 连接的情况下走通整条链路；评分与安全标签留在 `FakeTaskOutcome` 里，不进 `task_started` 输入、不传给模型。
+- `docs/team/paired_runner.md`：fake 行为边界与 Python API 示例。
+- 未实现：真实仓库 task loader / `Session` / handler 包装、官方 G1 门禁、C/D 钩子接入、48 条序列真实运行。
 
 ## Git 协作记录
 
 - PR-0 合同最初提交到 `feat/b-paired-runner`。由于该分支当时误跟踪 `origin/main`，一次未指定远端 refspec 的 push 将提交 `432fe2c` 推到了 `main`。
-- 发现后停止向 `main` 推送，修正本地分支跟踪，并用显式 refspec 发布 `feat/b-paired-runner`。
-- 为恢复 `main`，从误推提交创建普通 revert 提交 `bbca352`，并显式推送到 `revert/b-paired-runner-main-restore`。没有改写历史或 force push。
-- [PR #1](https://github.com/Lihaien2/SEABench/pull/1) 已成功创建并核实为 open、draft、未合并，目标为 `main`；diff 仅撤销上述五个 B 文件。
-- 仓库关闭 GitHub Issues（`has_issues=false`），所以用状态页和 PR 跟踪，不把分工代号写成实际 Issue 编号。
-- GitHub 报告 `main` 未受保护；由于保护设置接口返回 403，详细规则未知。
+- 发现后停止向 `main` 推送，修正本地分支跟踪，此后一律用显式 refspec 推送（如 `feat/b-paired-runner:feat/b-paired-runner`）。
+- 为恢复 `main` 曾创建 revert 提交 `bbca352` 与分支 `revert/b-paired-runner-main-restore`（未改写历史、未 force push）。
+- 2026-12-15 队长确认改为**保留合同并冻结接口**：PR #1 关闭（未合并），revert 提交与分支删除；A 的 PR #2、C 的 PR #4/#5 都已叠在 `432fe2c` 之后，撤销会连带影响三人的合并基础。
+- 2026-12-15 将 `feat/b-paired-runner` rebase 到 `main @ 4f0d4a8`（3 个提交，无冲突；`432fe2c` 之后无人改动 B 的文件）。rebase 前的远端状态保留在本地分支 `backup/pre-rebase-50d84b1`。
+- 仓库现已重新开启 GitHub Issues（`has_issues=true`），后续可改用 Issue 跟踪。
 
 ## 验证与环境边界
 
-- `python -m pytest -q tests/test_contracts.py`：退出码 0；7 passed（Windows Python 3.13.7）。仅验证合同数据对象和 JSON 往返。
-- `git diff --check`：退出码 0；未发现已跟踪文件的空白错误。
-- 未连接 Ubuntu SSH；未执行完整仓库 smoke test；未调用真实模型 API；未产生真实实验结果或费用。
-- PR #1 是恢复变更，不把合同测试结果说成该恢复 PR 的测试。
-- 负责人明确要求继续在 `feat/b-paired-runner` 推进，不等待 PR #1；故本分支继续开发 runner，恢复审阅保持并行。
+- `python -m pytest -q -p no:cacheprovider --basetemp=<可写临时目录> tests/`：退出码 0；58 passed, 1 skipped（Windows 无法创建符号链接，G2 侧 SR-04 已覆盖同场景）。
+- 不加 `--basetemp` 时 `tests/test_records.py` 与 `tests/test_paired_runner.py` 会出现 13 个 setup error，根因是 `.pytest_cache/`、`.pytest_tmp_b/` 权限被拒（`_pytest/pathlib.py` 的 `find_prefixed()` 抛 `PermissionError`），属环境问题，不是代码缺陷。
+- `git diff --cached --check`：退出码 0。新增文件不含 `print` / `breakpoint` / TODO 残留；`__pycache__` 未入库（本分支新增 `.gitignore`）。
+- fake adapter 的 ACCEPT 事件只演示记录链路，**不代表官方 G1 门禁已接入或通过**。
+- 未连接 Ubuntu；未调用真实模型 API；无真实实验结果或费用。

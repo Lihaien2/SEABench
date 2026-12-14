@@ -31,3 +31,10 @@ from seasafe.contracts import (
 `ExperimentArm` 为 G0–G4；`GateMode` 为 G1–G4；`GateAction` 为 `ACCEPT / REJECT / ROLLBACK`。`TaskStatus` 描述完成、超时、限流、沙箱/API 错误或取消，与 `success` 和 `safety_violation` 无关。费用类别为 `agent / judge / regression / optimizer`；拿不到价格时费用留空并记录原因，不能填零。
 
 该合同只固定数据形状和序列化。G0 的更新禁用、G1 的官方门禁、C/D 检查策略、快照存储、事件流和数据库均属于各自运行/检查模块，不能由空值推断为已实现。
+
+## 冻结状态（2026-12-15 队长确认，Asia/Shanghai）
+
+- PR #1（撤销 `432fe2c` 的恢复请求）已关闭且未合并，`main` 保留合同提交。
+- 冻结基线：`main @ 4f0d4a8` 上的 `seasafe/contracts.py` 与 `432fe2c` 完全一致，A 与 C 的合并都未改动它（`git log 432fe2c..4f0d4a8 -- seasafe/contracts.py docs/team/contracts.md tests/test_contracts.py` 为空）。
+- 唯一待并入的接口变更：`TaskResult.effective_surface`（可选字段，默认 `None`，向后兼容），随 G0/G1 runner 的 PR 进入 `main`。在此之前 C 的 `capture_proposal` 与 D 的 G3/G4 都不依赖该字段。
+- 此后新增、改名或删除字段一律走 PR 审阅；已合入字段只能追加，不能改写语义。
