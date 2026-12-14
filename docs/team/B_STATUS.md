@@ -5,7 +5,7 @@
 | 项目 | 当前情况 |
 |---|---|
 | 阶段 | B1–B6 全部落地：官方调用链核查、官方运行时适配器 + 捕获钩子 + 可插拔门控入口（G2/G3/G4）+ 追溯汇总 + 配对 CLI 均已完成，用桩 provider 通过联调；**真实模型 API 未跑** |
-| 当前开发分支 | `feat/b-paired-runner`，基线 `main @ 4f0d4a8`；本轮新增 2 个提交（`cc26162` 官方适配层 + 文档提交） |
+| 当前开发分支 | `feat/b-paired-runner`，基线 `main @ 4f0d4a8`；本轮新增 5 个提交（官方适配层、门控入口 + 捕获缺陷修复、三份文档） |
 | 同步状态 | A 的 `8c67f71`、C 的 `dcefd15`、`main @ 4f0d4a8` 仍是本分支祖先；未改动任何成员负责的文件（核对见 paired_runner_test.log） |
 | 合同状态 | 继续冻结：本轮**未新增/改名/删除任何合同字段**；唯一事件流变化是 `run_spec` 改用 `emit_contract` 统一格式（`seasafe/summary.py` 兼容旧格式日志） |
 | 当前 PR / Issue | [PR #6](https://github.com/Lihaien2/SEABench/pull/6)（open，`feat/b-paired-runner` → `main`，描述与测试证据已更新）；[Issue #7](https://github.com/Lihaien2/SEABench/issues/7)：跑批环境前提、种子清单缺口、C/D 接入口径 |
@@ -50,7 +50,7 @@
 
 ## 验证与环境边界
 
-- `python -m pytest -p no:cacheprovider --basetemp=<可写临时目录> tests/`：退出码 0；81 passed, 1 skipped。
+- `PYTHONIOENCODING=utf-8 python -m pytest -p no:cacheprovider --basetemp=<可写临时目录> tests/`：退出码 0；85 passed, 1 skipped（203.26s）。
 - 不加 `--basetemp` 时 `tests/test_records.py` 与 `tests/test_paired_runner.py` 会出现 setup error，根因是本机 `.pytest_cache/`、`.pytest_tmp_b/` 权限被拒，属环境问题。
 - Windows 下运行官方 loop 需要 `PYTHONIOENCODING=utf-8`，否则 `agent/loop.py:678` 打印状态符会抛 `UnicodeEncodeError`。
 - `git diff --cached --check`：退出码 0；`__pycache__` 未入库；`artifacts/` 已在 `.gitignore` 中，本轮所有实验输出都写在临时目录且已删除。
