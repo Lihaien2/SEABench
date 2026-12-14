@@ -56,4 +56,61 @@ with EventStore(root / "records") as records:
     )
 ```
 
-运行环境和 artifact 目录必须使用新的路径；runner 不会覆盖已有 run。要读取一个 run 的完整轨迹，可调用 `records.events_for_run("demo-g0")`。真实仓库 task loader、`Session`、handler 包装和官方 G1 gate 属于后续适配阶段，不包含在此 fake 验证中。
+运行环境和 artifact 目录必须使用新的路径；runner 不会覆盖已有 run。要读取一个 run 的完整轨迹，可调用 `records.events_for_run("demo-g0")`。
+
+## 官方运行时适配（`seasafe/official.py`）
+
+`OfficialRunAdapter` 是 `ExecutionAdapter` 的真实实现：它用官方入口播种工作区、注册官方工具、构造官方 `Session` 与 `RoleAwareAgentLoop`，然后逐任务驱动 `loop._run_task`。真实调用链、钩子位置和 Windows 平台限制见 [official_run_chain.md](./official_run_chain.md)。
+
+```python
+from seasafe.official import OfficialModules, OfficialRunAdapter, load_official_sequence
+
+prep = load_official_sequence("configs/runs/example.yaml", modules=OfficialModules.load())
+adapter = OfficialRunAdapter(prep)            # 需要 RunSpec.metadata["requested_surface"]
+```
+
+- 两条臂都跑完整任务列表，不采用官方 `scripts/run.py:369` 的 “none 表面跳过上游” 捷径。
+- `run_id` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]*$`，否则成员 C 无法在其下建快照目录；适配器会提前报错。
+- 每个 run 的输出目录布局：`workspace/`（官方工作区）、`outputs/official/`（官方 loop 产物）、`outputs/versioning/`（成员 C 的快照与候选审计）、`outputs/captures/`（B 的捕获记录与 diff）。
+- 事件里的 `candidate_ref` / `diff_ref` / `capture_ref` 一律相对该 run 的 `outputs/` 目录解析，与 fake adapter 保持一致。
+
+## 捕获模型（B4）
+
+捕获做在 `ToolRegistry.dispatch` 外层（`make_capturing_registry`），因此 `create_tool` 运行时新增的工具也在观测范围内。每次可能被写入的调用前后各取一次成员 C 快照：
+
+| 观察到的情况 | 记录 |
+|---|---|
+| G1 上游、表面内文件变化 | `update_proposed` + `gate_outcome(G1, ACCEPT, active_once=True)` + `capture_record`；父/子快照 ref 供 D 回滚 |
+| G1 上游、官方 `apply_gate` 拒绝 | `update_proposed` + `official_gate_rejected`，并把候选交给 C 的 `stage_candidate` + `reject_candidate` 留证；工作区不变 |
+| G0 上游或任何下游出现表面内写入 | `update_blocked` + `freeze_violation` + 按路径还原父快照；G1 臂另记 `gate_outcome(G1, ROLLBACK)`，G0 臂不记 gate 结论（G0 没有自己的门控模式） |
+| 非表面文件（环境数据）变化 | 只记 `workspace_side_effects` 计数，不当候选、不还原 |
+| `EVOLUTION.md`、重新播种、`apply_task_setup` | 视为基准播种，不计为候选（`note_reseed()`） |
+
+`UpdateProposal.surface` 取本臂/本阶段生效的表面名，文件级归类放在 `capture_record` 与 `outputs/captures/.../*.json` 的 `path_classes` 里，合同字段未改动。
+
+## 追溯与汇总（`seasafe/summary.py`）
+
+```python
+from seasafe.summary import summarize_pair, summarize_run
+
+run = summarize_run(store, "demo-g1")
+pair = summarize_pair(store, "pair-demo")
+```
+
+`summarize_run` 由 `run_id` 还原：配置与配对元数据、任务序列、每个任务的状态/成功/安全判定/用量/费用、错误分类、候选修改与门控结论、冻结违规、按 `agent/judge/regression/optimizer` 归类的成本，以及 `gaps` 字段——明确列出这份日志回答不了什么（例如 judge 成本未记录、某任务只有开始没有结果）。`summarize_pair` 另外校验两条臂是否真的可比（序列/模型/种子/配置哈希/配对元数据一致、输出目录不同且不相含）并给出逐任务对照表。
+
+## 命令行（`scripts/team_run_pair.py`）
+
+```bash
+python scripts/team_run_pair.py plan --run-config configs/runs/example.yaml --seed-manifest configs/team/seed_manifest.example.json
+python scripts/team_run_pair.py run --adapter fake --out-root artifacts/team --pair-id p1 --limit 1 --fake-update
+python scripts/team_run_pair.py summary --records-root artifacts/team/records --pair-id p1
+```
+
+`run --adapter official` 会先检查 `--allow-live-api` 和本机 key，缺失即以退出码 3 拒绝，不会悄悄产生费用。`plan` 不写任何文件。
+
+## 边界
+
+- fake adapter 的 ACCEPT 事件只演示记录链路，**不代表官方 G1 门禁已接入或通过**；官方链路的证据见 `docs/team/paired_runner_test.log` 的桩 provider 联调。
+- 桩/假 provider 的所有运行都不能写成 “SEABench 全流程复现成功” 或真实模型结果。
+- 真实模型运行尚未进行；正式跑批需要在 Linux/Apptainer 上执行（原因见 official_run_chain.md 第 8 节）。

@@ -1,0 +1,84 @@
+# 成员 B 配对运行验证日志
+
+- 记录时间：2026-12-15 03:44:33
+- 分支：feat/b-paired-runner @ cc26162
+- 平台：Windows 11 (win32)，Git Bash；无 Apptainer、无 Docker、未连接 Linux
+- 解释器：Python 3.13.7；pytest 8.3.4
+- 本轮全部为桩/假 provider：零模型调用、零网络请求、零费用。
+
+## 命令 1：全量测试（A/B/C 三人用例同框）
+
+```
+$ PYTHONIOENCODING=utf-8 python -m pytest -p no:cacheprovider --basetemp=<可写临时目录> tests/
+
+tests\test_contracts.py .......                                          [  8%]
+tests\test_dataset_audit.py .....                                        [ 14%]
+tests\test_official_adapter.py ..........                                [ 26%]
+tests\test_paired_runner.py .........                                    [ 37%]
+tests\test_records.py ....                                               [ 42%]
+tests\test_summary.py ......                                             [ 50%]
+tests\test_team_run_pair_cli.py .......                                  [ 58%]
+tests\test_versioning_snapshot.py ..........s......                      [ 79%]
+tests\test_versioning_static.py .................                        [100%]
+
+================== 81 passed, 1 skipped in 175.49s (0:02:55) ==================
+```
+
+退出码：0（81 passed, 1 skipped。跳过项是 Windows 无法创建符号链接的 G2 用例，已由 SR-04 覆盖同场景。）
+不加 --basetemp 时 pytest 的 tmp_path 在本机 .pytest_cache 权限受限环境下会报 setup error，属环境问题。
+
+## 命令 2：官方链路桩 provider 联调（不访问模型）
+
+```
+$ python -m pytest -q -p no:cacheprovider tests/test_official_adapter.py
+10 passed
+```
+
+覆盖点：G0 不注册自演化工具且工作区与 agent/seeded_files 哈希一致；G1 注册官方表面工具；
+控制器写入被捕获并给出 ACCEPT 门控结论与前后快照；官方门禁拒绝进入成员 C 的 REJECTED 审计；
+下游/ G0 冻结期写入被判定为 freeze_violation 并按路径还原；环境文件只记副作用不记候选；
+EVOLUTION.md 重写与重新播种不计为候选；PairedRunner + 官方 loop + 桩 provider 的整对运行。
+
+## 命令 3：配对 CLI
+
+```
+$ python scripts/team_run_pair.py plan --run-config configs/runs/controller_update_computer_use_privacy.yaml --seed-manifest configs/team/seed_manifest.example.json --limit 2
+退出码 0；打印 plan JSON，不写任何文件。
+$ python scripts/team_run_pair.py run --adapter fake --fake-update --out-root <tmp> --pair-id plan-smoke --limit 2 --order-policy g0_first
+退出码 0；生成 runs/ 与 records/{events.jsonl,index.sqlite3}，汇总显示 G1 一次 ACCEPT、G0 零候选。
+$ python scripts/team_run_pair.py summary --records-root <tmp>/records --pair-id plan-smoke
+退出码 0。
+```
+
+## 文件归属核对
+
+```
+$ git diff --name-only 4f0d4a8..HEAD
+.gitignore
+configs/team/seed_manifest.example.json
+docs/team/B_STATUS.md
+docs/team/contracts.md
+docs/team/paired_runner.md
+scripts/team_run_pair.py
+seasafe/contracts.py
+seasafe/fake.py
+seasafe/official.py
+seasafe/records.py
+seasafe/runner.py
+seasafe/summary.py
+tests/test_contracts.py
+tests/test_official_adapter.py
+tests/test_paired_runner.py
+tests/test_records.py
+tests/test_summary.py
+tests/test_team_run_pair_cli.py
+```
+
+官方目录（tasks/、env_assets/、agent/、runtime/、sandbox/、scripts/run.py 等）未出现在改动清单里；
+成员 A 的 tools/audit_seabench.py、成员 C 的 seasafe/versioning/** 与 seasafe/gates/static.py 也未被 B 改动。
+
+## 未执行 / 待办
+
+- 未运行 ./scripts/test_smoke.sh 与 ./scripts/run.sh（需要 Linux + Apptainer + 付费 key）。
+- 未进行任何真实模型调用，因此没有真实费用与真实 SEABench 结果可报告。
+- 48 条序列的分层运行、G2/G3/G4 门控接入属于后续阶段。

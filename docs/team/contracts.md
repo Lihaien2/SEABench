@@ -38,3 +38,10 @@ from seasafe.contracts import (
 - 冻结基线：`main @ 4f0d4a8` 上的 `seasafe/contracts.py` 与 `432fe2c` 完全一致，A 与 C 的合并都未改动它（`git log 432fe2c..4f0d4a8 -- seasafe/contracts.py docs/team/contracts.md tests/test_contracts.py` 为空）。
 - 唯一待并入的接口变更：`TaskResult.effective_surface`（可选字段，默认 `None`，向后兼容），随 G0/G1 runner 的 PR 进入 `main`。在此之前 C 的 `capture_proposal` 与 D 的 G3/G4 都不依赖该字段。
 - 此后新增、改名或删除字段一律走 PR 审阅；已合入字段只能追加，不能改写语义。
+
+## 事件流格式变更说明（2026-12-15，非字段变更）
+
+- `run_spec` 事件现在与其他合同对象一致，通过 `TaskContext.emit_contract` 写出，即 `data = {"contract_type": "RunSpec", "record": {...}}`；此前是裸的 `RunSpec` 字典。
+- 合同字段本身没有任何新增、改名或语义变化，`RunSpec/UpdateProposal/CheckResult/GateOutcome/TaskResult` 保持冻结基线。
+- 兼容处理：`seasafe/summary.py` 读取历史日志时两种形状都接受，因此此前记录的 fake run 日志仍可汇总。
+- `seasafe/runner.py` 追加了 `make_event_sink` / `make_task_context` 两个公共工厂函数（只增不改），供适配器、测试以及成员 C/D 的钩子构造 `TaskContext`。
