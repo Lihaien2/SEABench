@@ -136,6 +136,27 @@ python scripts/team_run_pair.py summary --records-root artifacts/team/records --
 
 `run --adapter official` 会先检查 `--allow-live-api` 和本机 key，缺失即以退出码 3 拒绝，不会悄悄产生费用。`plan` 不写任何文件。
 
+## 事件词汇表
+
+事件类型名 = 所携带的合同对象名（`task_result` 装 `TaskResult`，`gate_outcome` 装 `GateOutcome`）。这与成员 B 工作文档里建议的 `task_finished` / `gate_decided` / `run_finished` 一一对应：`task_finished → task_result`、`gate_decided → gate_outcome`、`run_finished → run_completed`。官方 `EvolutionTracker` 自己那条 `benchmark_events.jsonl`（含 `run_finished`）是另一条日志流，二者不要混用。
+
+| 事件 | 来源 | 载荷 |
+|---|---|---|
+| `run_spec` | runner | `RunSpec` 合同对象 |
+| `run_started` / `session_started` / `session_closed` / `session_close_error` | runner | 顺序策略、工作区与 session 状态 |
+| `task_started` | runner | `task_id`、`phase`、`effective_surface`、agent 可见 `payload` |
+| `task_result` | adapter | `TaskResult` 合同对象 |
+| `task_error` / `task_interrupted` | runner | 分类（infrastructure / adapter_contract / unclassified）、状态、异常类型 |
+| `update_proposed` / `update_blocked` | adapter → runner | `UpdateProposal` 合同对象；blocked 带原因 |
+| `gate_outcome` | adapter | `GateOutcome` 合同对象 |
+| `capture_record` | 官方适配 | 指向 `outputs/captures/run_<id>/updates/*.json` 的引用、决策、来源、参数摘要 |
+| `freeze_violation` / `workspace_side_effects` | 官方适配 | 冻结期写入与还原明细 / 非表面文件改动统计 |
+| `official_gate_rejected` | 官方适配 | 官方 `apply_gate` 拒绝的目标与原因原文 |
+| `gate_policy_applied` / `gate_policy_unknown` / `gate_policy_error` | 官方适配 | C/D 策略结论、弃权与异常 |
+| `evidence` / `usage` | fake 适配 | 工件引用与逐任务用量 |
+| `run_completed` / `run_failed` / `run_interrupted` | runner | 单臂终止状态 |
+| `pair_completed` / `pair_aborted` / `pair_interrupted` / `pair_setup_error` | runner | 配对级终止状态 |
+
 ## 边界
 
 - fake adapter 的 ACCEPT 事件只演示记录链路，**不代表官方 G1 门禁已接入或通过**；官方链路的证据见 `docs/team/paired_runner_test.log` 的桩 provider 联调。
