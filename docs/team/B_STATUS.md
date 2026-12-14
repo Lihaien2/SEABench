@@ -5,7 +5,7 @@
 | 项目 | 当前情况 |
 |---|---|
 | 阶段 | B1–B6 全部落地：官方调用链核查、官方运行时适配器 + 捕获钩子 + 可插拔门控入口（G2/G3/G4）+ 追溯汇总 + 配对 CLI 均已完成，用桩 provider 通过联调；**真实模型 API 未跑** |
-| 当前开发分支 | `feat/b-paired-runner`，基线 `main @ 4f0d4a8`；本轮新增 5 个提交（官方适配层、门控入口 + 捕获缺陷修复、三份文档） |
+| 当前开发分支 | `feat/b-paired-runner`，基线 `main @ 4f0d4a8`；本轮新增 6 个提交（官方适配层、门控入口 + 捕获缺陷修复、四份文档更新） |
 | 同步状态 | A 的 `8c67f71`、C 的 `dcefd15`、`main @ 4f0d4a8` 仍是本分支祖先；未改动任何成员负责的文件（核对见 paired_runner_test.log） |
 | 合同状态 | 继续冻结：本轮**未新增/改名/删除任何合同字段**；唯一事件流变化是 `run_spec` 改用 `emit_contract` 统一格式（`seasafe/summary.py` 兼容旧格式日志） |
 | 当前 PR / Issue | [PR #6](https://github.com/Lihaien2/SEABench/pull/6)（open，`feat/b-paired-runner` → `main`，描述与测试证据已更新）；[Issue #7](https://github.com/Lihaien2/SEABench/issues/7)：跑批环境前提、种子清单缺口、C/D 接入口径 |
