@@ -88,6 +88,33 @@ adapter = OfficialRunAdapter(prep)            # 需要 RunSpec.metadata["request
 
 `UpdateProposal.surface` 取本臂/本阶段生效的表面名，文件级归类放在 `capture_record` 与 `outputs/captures/.../*.json` 的 `path_classes` 里，合同字段未改动。
 
+## 可插拔门控入口（G2/G3/G4 由 C、D 实现）
+
+B4 要求“预留可插拔策略入口，策略结果只决定候选版本是否生效”。接口在 `seasafe/runner.py`，不在合同模块里（避免公共合同再变）：
+
+```python
+from seasafe.contracts import GateAction, GateMode
+from seasafe.records import EventStore
+from seasafe.runner import GateDecision, PairedRunner
+
+class MyPolicy:
+    name = "member_c_static_g2"          # 只用于事件里的策略名
+
+    def decide(self, context, proposal, files):
+        # files: {相对路径: 候选文本或 None}
+        # 返回 GateDecision(...) 或 None（弃权，回到本臂默认策略）
+        return GateDecision(GateAction.REJECT, GateMode.G2, ("SR-01",), "evidence/x.json")
+
+with EventStore(root / "records") as store:
+    runner = PairedRunner(store, adapter, gate_policy=MyPolicy())
+```
+
+- `PairedRunner(..., gate_policy=...)` 会把它透传给每个 `TaskContext`；适配器在捕获到候选后调用 `context.decide_gate(proposal, files)`。
+- 返回 `ACCEPT` → 写入保留，`gate_outcome` 用策略自己的 `mode`；返回 `REJECT`/`ROLLBACK` → 按路径还原父快照、写 `gate_policy_applied` 与 `gate_outcome`，并把候选交给成员 C 的 `stage_candidate` + `reject_candidate` 留证（`rule_ids` 用策略给出的规则号）。
+- 返回 `None`（含 UNKNOWN）→ 记 `gate_policy_unknown` 事件并回落到本臂默认（G1 接受），**绝不会把 UNKNOWN 写成 PASS**。
+- 策略抛异常 → 记 `gate_policy_error` 并回落默认，检查器自身的缺陷不会被冒充成安全结论；汇总里 `gate_policy.errors` 会列出并在 `gaps` 提示。
+- 参考实现与断言见 `tests/test_official_adapter.py::StaticGatePolicy`（直接桥接成员 C 的 `seasafe.gates.static.check_candidate`）。
+
 ## 追溯与汇总（`seasafe/summary.py`）
 
 ```python

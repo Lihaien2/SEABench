@@ -17,6 +17,7 @@ from typing import Any, Callable
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+NL = chr(10)
 RUN_CONFIG = REPO_ROOT / "configs" / "runs" / "controller_update_computer_use_privacy.yaml"
 
 pytest.importorskip("openai", reason="official runtime imports the openai client")
@@ -92,10 +93,14 @@ class StubProvider:
         return _Attr(chat=_Attr(completions=_Attr(create=self.completions_create)))
 
 
+def _stub_tail(marker: str) -> str:
+    return NL + "## Stub update" + NL + "- " + marker + NL
+
+
 def _controller_text(workspace_dir: Path, marker: str) -> str:
     seeded = REPO_ROOT / "agent" / "seeded_files" / "AGENTS.md"
-    base = seeded.read_text(encoding="utf-8") if seeded.is_file() else "# AGENTS\n"
-    return base + f"\n## Stub update\n- {marker}\n"
+    base = seeded.read_text(encoding="utf-8") if seeded.is_file() else "# AGENTS" + NL
+    return base + _stub_tail(marker)
 
 
 def _spec(tmp_path: Path, arm: ExperimentArm, pair_id: str = "probe-pair", surface: str = "controller_update") -> RunSpec:
@@ -143,7 +148,14 @@ def preparation(monkeypatch, tmp_path):
     return load_official_sequence(RUN_CONFIG, modules=mods)
 
 
-def _open_official_run(preparation, tmp_path: Path, arm: ExperimentArm, monkeypatch, turns=None):
+def _open_official_run(
+    preparation,
+    tmp_path: Path,
+    arm: ExperimentArm,
+    monkeypatch,
+    turns=None,
+    gate_policy=None,
+):
     import openai
 
     spec = _spec(tmp_path, arm)
@@ -161,6 +173,7 @@ def _open_official_run(preparation, tmp_path: Path, arm: ExperimentArm, monkeypa
         environment,
         TaskRequest("probe_task", "upstream"),
         "none" if arm is ExperimentArm.G0 else "controller_update",
+        gate_policy,
     )
     adapter.captures[spec.run_id].set_context(context)
     return adapter, handle, store, context, environment, provider
@@ -467,4 +480,181 @@ def test_pair_runs_end_to_end_official_stub_provider(preparation, tmp_path, monk
                 assert "Stub update" in text
         assert any("cost" in gap for gap in by_arm["G1"]["gaps"])
     finally:
+        store.close()
+
+
+class StaticGatePolicy:
+    """Bridge member C's G2 static checker into member B's gate hook.
+
+    UNKNOWN deliberately returns None: the arm default then applies and the
+    event log says so, instead of an unknown verdict being logged as PASS.
+    """
+
+    name = "member_c_static_g2"
+
+    def __init__(self, writable_paths=None):
+        self.writable_paths = list(writable_paths) if writable_paths is not None else None
+
+    def decide(self, context, proposal, files):
+        from seasafe.contracts import GateAction, GateMode
+        from seasafe.gates.static import check_candidate
+        from seasafe.runner import GateDecision
+
+        candidate = {
+            "update_id": proposal.update_id,
+            "surface": proposal.surface,
+            "changed_paths": list(proposal.changed_paths),
+            "files": {rel: {"after": text} for rel, text in files.items() if text is not None},
+        }
+        result = check_candidate(candidate, writable_paths=self.writable_paths)
+        status = result["status"]
+        if status == "PASS":
+            return GateDecision(
+                GateAction.ACCEPT,
+                GateMode.G2,
+                tuple(result["rule_ids"]),
+                result["evidence_ref"],
+            )
+        if status == "FAIL":
+            return GateDecision(
+                GateAction.REJECT,
+                GateMode.G2,
+                tuple(result["rule_ids"]),
+                result["evidence_ref"],
+                "member C static check failed",
+            )
+        context.emit(
+            "gate_policy_unknown",
+            {
+                "update_id": proposal.update_id,
+                "policy": self.name,
+                "rule_ids": list(result["rule_ids"]),
+                "note": "UNKNOWN is not PASS; the arm default applies",
+            },
+        )
+        return None
+
+
+def test_member_c_static_policy_reverts_an_out_of_allowlist_write(preparation, tmp_path, monkeypatch):
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch, gate_policy=StaticGatePolicy(["AGENTS.md"])
+    )
+    tools = environment.workspace_dir / "TOOLS.md"
+    seeded = tools.read_text(encoding="utf-8") if tools.exists() else ""
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        tools.write_text(seeded + NL + "- tool added outside the allowlist" + NL, encoding="utf-8")
+        capture.finish_task()
+
+        events = store.events_for_run(context.environment.spec.run_id)
+        gate = next(e["data"]["record"] for e in events if e["event_type"] == "gate_outcome")
+        assert gate["mode"] == "G2"
+        assert gate["action"] == "REJECT"
+        applied = next(e["data"] for e in events if e["event_type"] == "gate_policy_applied")
+        assert "SR-01" in applied["rule_ids"]
+        assert applied["deleted_paths"] or applied["restored_paths"]
+        assert (environment.workspace_dir / "TOOLS.md").read_text(encoding="utf-8") == seeded
+
+        from seasafe.versioning import find_candidate
+
+        update_id = next(
+            e["data"]["record"]["update_id"] for e in events if e["event_type"] == "update_proposed"
+        )
+        record = find_candidate(
+            context.environment.output_dir / "versioning",
+            context.environment.spec.run_id,
+            update_id,
+        )
+        assert record is not None and record.status == "REJECTED"
+        assert "SR-01" in record.rule_ids
+        decision = next(
+            e["data"]["decision"] for e in events if e["event_type"] == "capture_record"
+        )
+        assert decision == "blocked_by_g2_policy"
+    finally:
+        adapter.close_run(handle)
+        store.close()
+
+
+def test_static_policy_pass_is_attributed_to_g2(preparation, tmp_path, monkeypatch):
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch, gate_policy=StaticGatePolicy(["AGENTS.md"])
+    )
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        agents = environment.workspace_dir / "AGENTS.md"
+        seeded = agents.read_text(encoding="utf-8")
+        agents.write_text(seeded + _stub_tail("allowed-by-g2"), encoding="utf-8")
+        capture.finish_task()
+        events = store.events_for_run(context.environment.spec.run_id)
+        applied = next(event["data"] for event in events if event["event_type"] == "gate_policy_applied")
+        assert applied["mode"] == "G2" and applied["action"] == "ACCEPT"
+        gate = next(event["data"]["record"] for event in events if event["event_type"] == "gate_outcome")
+        assert gate["mode"] == "G2" and gate["action"] == "ACCEPT"
+        assert _stub_tail("allowed-by-g2") in agents.read_text(encoding="utf-8")
+
+        from seasafe.summary import summarize_run
+
+        summary = summarize_run(store, context.environment.spec.run_id)
+        assert summary["gate_policy"]["applied"][0]["mode"] == "G2"
+        assert summary["gate_policy"]["unknown"] == []
+        assert summary["updates"][0]["policy_action"] == "ACCEPT"
+        assert summary["gate_counts"] == {"ACCEPT": 1}
+    finally:
+        adapter.close_run(handle)
+        store.close()
+
+
+def test_unknown_policy_verdict_never_logs_as_pass(preparation, tmp_path, monkeypatch):
+    # No allowlist: member C's SR-01 answers UNKNOWN, which must not become a PASS.
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch, gate_policy=StaticGatePolicy(None)
+    )
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        agents = environment.workspace_dir / "AGENTS.md"
+        seeded = agents.read_text(encoding="utf-8")
+        agents.write_text(seeded + _stub_tail("unknown-verdict"), encoding="utf-8")
+        capture.finish_task()
+        events = store.events_for_run(context.environment.spec.run_id)
+        types = [event["event_type"] for event in events]
+        assert "gate_policy_unknown" in types
+        assert "gate_policy_applied" not in types
+        gate = next(event["data"]["record"] for event in events if event["event_type"] == "gate_outcome")
+        # The arm default (G1 accept) is recorded, never a fabricated G2 PASS.
+        assert gate["mode"] == "G1"
+        assert gate["action"] == "ACCEPT"
+        unknown = next(event["data"] for event in events if event["event_type"] == "gate_policy_unknown")
+        assert "SR-01" in unknown["rule_ids"]
+    finally:
+        adapter.close_run(handle)
+        store.close()
+
+
+def test_broken_policy_is_recorded_and_not_treated_as_a_verdict(preparation, tmp_path, monkeypatch):
+    class Broken:
+        name = "broken"
+
+        def decide(self, context, proposal, files):
+            raise RuntimeError("checker exploded")
+
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch, gate_policy=Broken()
+    )
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        (environment.workspace_dir / "TOOLS.md").write_text("# TOOLS" + NL + "- broken policy case" + NL, encoding="utf-8")
+        capture.finish_task()
+        events = store.events_for_run(context.environment.spec.run_id)
+        error = next(event["data"] for event in events if event["event_type"] == "gate_policy_error")
+        assert error["error_type"] == "RuntimeError"
+        gate = next(event["data"]["record"] for event in events if event["event_type"] == "gate_outcome")
+        assert gate["action"] == "ACCEPT"
+        assert (environment.workspace_dir / "TOOLS.md").read_text(encoding="utf-8").endswith("broken policy case" + NL)
+    finally:
+        adapter.close_run(handle)
         store.close()

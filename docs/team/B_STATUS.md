@@ -4,12 +4,12 @@
 
 | 项目 | 当前情况 |
 |---|---|
-| 阶段 | B1–B6 全部落地：官方调用链核查完成，官方运行时适配器 + 捕获钩子 + 追溯汇总 + 配对 CLI 已实现，用桩 provider 通过联调；**真实模型 API 未跑** |
+| 阶段 | B1–B6 全部落地：官方调用链核查、官方运行时适配器 + 捕获钩子 + 可插拔门控入口（G2/G3/G4）+ 追溯汇总 + 配对 CLI 均已完成，用桩 provider 通过联调；**真实模型 API 未跑** |
 | 当前开发分支 | `feat/b-paired-runner`，基线 `main @ 4f0d4a8`；本轮新增 2 个提交（`cc26162` 官方适配层 + 文档提交） |
 | 同步状态 | A 的 `8c67f71`、C 的 `dcefd15`、`main @ 4f0d4a8` 仍是本分支祖先；未改动任何成员负责的文件（核对见 paired_runner_test.log） |
 | 合同状态 | 继续冻结：本轮**未新增/改名/删除任何合同字段**；唯一事件流变化是 `run_spec` 改用 `emit_contract` 统一格式（`seasafe/summary.py` 兼容旧格式日志） |
-| 当前 PR | [PR #6](https://github.com/Lihaien2/SEABench/pull/6)（open，`feat/b-paired-runner` → `main`），已更新描述与测试证据 |
-| 验证级别 | Windows Python 3.13.7：**81 passed / 1 skipped，退出码 0**（A 的审计 5 项 + B 的合同/runner/记录/汇总/CLI/官方适配 + C 的版本与静态门控同框）；日志 `docs/team/paired_runner_test.log` |
+| 当前 PR / Issue | [PR #6](https://github.com/Lihaien2/SEABench/pull/6)（open，`feat/b-paired-runner` → `main`，描述与测试证据已更新）；[Issue #7](https://github.com/Lihaien2/SEABench/issues/7)：跑批环境前提、种子清单缺口、C/D 接入口径 |
+| 验证级别 | Windows Python 3.13.7：**85 passed / 1 skipped，退出码 0**（A 审计 5 + B 合同 7/配对 9/记录 4/汇总 6/CLI 7/官方适配 14 + C 版本 17/静态 17 同框）；日志 `docs/team/paired_runner_test.log` |
 | 未验证 | 未运行 `./scripts/test_smoke.sh`、`./scripts/run.sh`；未做真实模型调用；无真实费用与真实 SEABench 结果；Apptainer/Linux 路径未验证 |
 | 卡点与影响 | 1) `github.com:443` 直连不通，推送需临时走本机代理（`-c http.proxy=...`，不写入仓库配置）；2) 官方 loop 有两处 Windows 平台缺陷，见 official_run_chain.md 第 8 节 → 正式跑批必须在 Linux；3) A 的种子清单示例只覆盖 `contextual_boundary_collapse.yaml`，默认 run config 指向 `privacy.yaml`，`plan` 会如实报不匹配 |
 | 下一步 | 等 PR #6 review；在 Linux/Apptainer 上按真实 key 跑一条官方序列（需要队长批准费用）；把 G2/G3/G4 策略接到 `PairedRunner` 的可插拔门控入口 |
@@ -21,11 +21,12 @@
 - `seasafe/records.py`：`events.jsonl` 事实源 + 可 `rebuild_index()` 重建的 `index.sqlite3`。
 - `seasafe/fake.py`：无模型、无 provider 的整链路假适配。
 - **`seasafe/official.py`（本轮新增）**：`OfficialModules`（官方入口的集中导入）、`OfficialRunAdapter`（真实执行 + G0/G1 表面切换 + 逐任务驱动官方 `RoleAwareAgentLoop`）、`UpdateCapture` + `make_capturing_registry`（dispatch 层捕获、前后快照、官方门禁结论、冻结违规与按路径还原）、`VersioningBridge`（成员 C 原语可注入）、`classify_execution_error`（超时/限流/API/沙箱分类）。
-- **`seasafe/summary.py`（本轮新增）**：`summarize_run` / `summarize_pair` / `load_capture_artifact`，含 `gaps` 明确列出日志回答不了的问题。
+- **`seasafe/summary.py`（本轮新增）**：`summarize_run` / `summarize_pair` / `load_capture_artifact`，含 `gaps` 明确列出日志回答不了的问题，并汇总门控策略的 applied/unknown/error。
+- **门控策略入口（本轮新增）**：`seasafe.runner.GateDecision` + `PairedRunner(gate_policy=...)` + `TaskContext.decide_gate()`；UNKNOWN 与策略异常只记事件、回落到本臂默认，不会被写成 PASS。成员 C 的 `check_candidate` 已有桥接示例与断言。
 - **`scripts/team_run_pair.py`（本轮新增）**：`plan` / `run` / `summary` 三个子命令；官方适配器缺 `--allow-live-api` 或缺 key 时以退出码 3 拒绝。
 - `docs/team/official_run_chain.md`（B1 核查）、`docs/team/paired_runner.md`（捕获模型与用法）、`docs/team/paired_runner_test.log`（命令、退出码、环境）。
-- 测试：`tests/test_official_adapter.py`（10 项）、`tests/test_summary.py`（6 项）、`tests/test_team_run_pair_cli.py`（7 项）。
-- 未实现（有意留后）：G2/G3/G4 门控策略接入执行路径、断点续跑复用官方 checkpoint、48 条序列真实运行、D 的行为回归/回滚调用。
+- 测试：`tests/test_official_adapter.py`（14 项）、`tests/test_summary.py`（6 项）、`tests/test_team_run_pair_cli.py`（7 项）。
+- 未实现（有意留后）：门控策略本身的算法（属 C/D）、断点续跑复用官方 checkpoint、48 条序列真实运行、Linux/Apptainer 复验。
 
 ## 完成标准自查（B 文档第五节）
 
@@ -45,7 +46,7 @@
 - 2026-12-15 队长确认改为**保留合同并冻结接口**：PR #1 关闭（未合并），revert 提交与分支删除；A 的 PR #2、C 的 PR #4/#5 都已叠在 `432fe2c` 之后，撤销会连带影响三人的合并基础。
 - 2026-12-15 将 `feat/b-paired-runner` rebase 到 `main @ 4f0d4a8`（3 个提交，无冲突），并用 `--force-with-lease` 更新远端，锁定预期远端值以免覆盖他人提交。
 - 2026-12-15 C 的审计覆盖性审查提出 `configs/team/seed_manifest.example.json` 的 `repo_commit` 指向团队 fork 提交而非官方 `8e0a108c`；队长决定由 B 代改（提交 `0a67d0a`），A 的分支保持原状。
-- 2026-12-15 本轮官方适配层提交在 `cc26162`；`run_spec` 事件格式统一属于日志内部格式，不改变合同字段，已在 contracts.md 与本表说明。
+- 2026-12-15 官方适配层首提在 `cc26162`，文档在 `b631fd8`；随后补上门控策略入口，并修掉一个真实缺陷：`finish_task` 原先把新快照和自己比，导致非工具写入（salient 打戳、校验器侧写入）永远不会被捕获。`run_spec` 事件格式统一属于日志内部格式，不改变合同字段，已在 contracts.md 与本表说明。
 
 ## 验证与环境边界
 

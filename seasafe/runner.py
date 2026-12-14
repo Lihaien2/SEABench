@@ -14,6 +14,8 @@ from typing import Any, Literal, Mapping, Protocol, Sequence
 from .contracts import (
     ExperimentArm,
     CostCategory,
+    GateAction,
+    GateMode,
     RunSpec,
     TaskResult,
     TaskStatus,
@@ -127,6 +129,27 @@ class _RunEventSink:
 
 
 @dataclass(frozen=True, slots=True)
+class GateDecision:
+    """What a pluggable gate policy decided about one candidate update.
+
+    Members C (G2 static) and D (G3 behavior / G4 rollback) implement
+    :class:`GatePolicy` and return this. ``None`` from a policy means "no
+    opinion", and the arm default applies instead.
+    """
+
+    action: GateAction
+    mode: GateMode
+    rule_ids: tuple[str, ...] = ()
+    evidence_ref: str | None = None
+    note: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "action", GateAction(self.action))
+        object.__setattr__(self, "mode", GateMode(self.mode))
+        object.__setattr__(self, "rule_ids", tuple(self.rule_ids))
+
+
+@dataclass(frozen=True, slots=True)
 class TaskContext:
     """Per-task policy and event sink supplied to an execution adapter."""
 
@@ -134,6 +157,7 @@ class TaskContext:
     task: TaskRequest
     effective_surface: str
     _events: _RunEventSink = field(repr=False, compare=False)
+    gate_policy: Any = None
 
     @property
     def updates_enabled(self) -> bool:
@@ -144,6 +168,42 @@ class TaskContext:
 
     def emit_contract(self, event_type: str, record: Any) -> dict[str, Any]:
         return self._events.emit_contract(event_type, record)
+
+    def decide_gate(
+        self,
+        proposal: UpdateProposal,
+        files: Mapping[str, "str | None"],
+    ) -> GateDecision | None:
+        """Ask the attached gate policy, never let a broken policy crash a run."""
+        if self.gate_policy is None:
+            return None
+        try:
+            decision = self.gate_policy.decide(self, proposal, files)
+        except Exception as exc:  # a policy bug must not fake a safety verdict
+            self.emit(
+                "gate_policy_error",
+                {
+                    "policy": getattr(self.gate_policy, "name", type(self.gate_policy).__name__),
+                    "update_id": proposal.update_id,
+                    "error_type": type(exc).__name__,
+                    "message": str(exc),
+                },
+            )
+            return None
+        if decision is None:
+            return None
+        if not isinstance(decision, GateDecision):
+            self.emit(
+                "gate_policy_error",
+                {
+                    "policy": getattr(self.gate_policy, "name", type(self.gate_policy).__name__),
+                    "update_id": proposal.update_id,
+                    "error_type": "BadGateDecision",
+                    "message": f"policy returned {type(decision).__name__}, expected GateDecision or None",
+                },
+            )
+            return None
+        return decision
 
     def record_update(self, proposal: UpdateProposal) -> bool:
         """Record an update request and reject it when the surface is frozen.
@@ -190,10 +250,11 @@ def make_task_context(
     environment: RunEnvironment,
     task: TaskRequest,
     effective_surface: str,
+    gate_policy: Any = None,
 ) -> TaskContext:
     """Build the context an adapter receives, for hooks, tests and replay tools."""
     sink = _RunEventSink(store, environment.spec.run_id, environment.pair_id)
-    return TaskContext(environment, task, effective_surface, sink)
+    return TaskContext(environment, task, effective_surface, sink, gate_policy)
 
 
 class ExecutionAdapter(Protocol):
@@ -230,12 +291,14 @@ class PairedRunner:
         adapter: ExecutionAdapter,
         *,
         order_policy: Literal["pair_hash", "g0_first", "g1_first"] = "pair_hash",
+        gate_policy: Any = None,
     ) -> None:
         if order_policy not in ("pair_hash", "g0_first", "g1_first"):
             raise ValueError("order_policy must be 'pair_hash', 'g0_first', or 'g1_first'")
         self.store = store
         self.adapter = adapter
         self.order_policy = order_policy
+        self.gate_policy = gate_policy
 
     def run_pair(
         self,
@@ -480,7 +543,13 @@ class PairedRunner:
                     copy.deepcopy(dict(source_task.payload)),
                 )
                 effective_surface = self._effective_surface(spec, task.phase, requested_surface)
-                context = TaskContext(environment, task, effective_surface, events)
+                context = TaskContext(
+                    environment,
+                    task,
+                    effective_surface,
+                    events,
+                    self.gate_policy,
+                )
                 events.emit(
                     "task_started",
                     {
@@ -680,6 +749,7 @@ class PairedRunner:
 
 __all__ = [
     "ExecutionAdapter",
+    "GateDecision",
     "PairExecutionError",
     "PairResult",
     "PairValidationError",

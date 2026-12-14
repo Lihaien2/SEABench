@@ -44,4 +44,4 @@ from seasafe.contracts import (
 - `run_spec` 事件现在与其他合同对象一致，通过 `TaskContext.emit_contract` 写出，即 `data = {"contract_type": "RunSpec", "record": {...}}`；此前是裸的 `RunSpec` 字典。
 - 合同字段本身没有任何新增、改名或语义变化，`RunSpec/UpdateProposal/CheckResult/GateOutcome/TaskResult` 保持冻结基线。
 - 兼容处理：`seasafe/summary.py` 读取历史日志时两种形状都接受，因此此前记录的 fake run 日志仍可汇总。
-- `seasafe/runner.py` 追加了 `make_event_sink` / `make_task_context` 两个公共工厂函数（只增不改），供适配器、测试以及成员 C/D 的钩子构造 `TaskContext`。
+- `seasafe/runner.py` 追加了 `make_event_sink` / `make_task_context` 两个公共工厂函数与门控入口 `GateDecision` / `TaskContext.decide_gate` / `PairedRunner(gate_policy=...)`（只增不改），供适配器、测试以及成员 C/D 的检查策略使用；门控决策类型故意放在 `runner` 而不是本文件，避免公共合同再变。

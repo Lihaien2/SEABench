@@ -242,6 +242,7 @@ class UpdateCapture:
         self.versioning_dir = Path(versioning_dir) if versioning_dir is not None else self.artifacts_dir
         self.bridge = bridge
         self.restore_on_violation = restore_on_violation
+        self._policy: Any = None
         self.context: TaskContext | None = None
         self.records: list[CaptureRecord] = []
         self._step = 0
@@ -254,6 +255,7 @@ class UpdateCapture:
     # ------------------------------------------------------------------ #
     def set_context(self, context: TaskContext | None) -> None:
         self.context = context
+        self._policy = getattr(context, "gate_policy", None) if context is not None else None
 
     def note_reseed(self) -> None:
         """The harness re-seeded the workspace; the next delta is not an update."""
@@ -265,12 +267,15 @@ class UpdateCapture:
         self._task_baseline = self._snapshot()
 
     def finish_task(self) -> None:
+        # _snapshot() overwrites _last, so the previous record must be read first;
+        # otherwise the residual delta is compared against itself and dropped.
+        previous = self._last
         child = self._snapshot()
-        if self._rebaseline or self._last is None or child is None:
+        if self._rebaseline or previous is None or child is None:
             return
-        if child.manifest_hash == self._last.manifest_hash:
+        if child.manifest_hash == previous.manifest_hash:
             return
-        self._diff(self._last, child, origin="task_phase", tool=None, args=None)
+        self._diff(previous, child, origin="task_phase", tool=None, args=None)
 
     def dispatch(
         self,
@@ -433,6 +438,7 @@ class UpdateCapture:
         proposal: UpdateProposal,
         files: Mapping[str, str | None],
         reason: str,
+        rule_ids: tuple[str, ...] = ("runner_freeze_policy",),
     ) -> str:
         """Hand a blocked candidate to member C's audit trail without writing it."""
         staged = {
@@ -459,7 +465,7 @@ class UpdateCapture:
                 self.versioning_dir,
                 proposal.run_id,
                 reason,
-                rule_ids=("runner_freeze_policy",),
+                rule_ids=tuple(rule_ids),
             )
         except (RuntimeError, ValueError, KeyError) as exc:
             return f"failed: {type(exc).__name__}: {exc}"
@@ -516,14 +522,73 @@ class UpdateCapture:
         files = {rel: pairs[rel][1] for rel in changed}
         path_classes = {rel: path_class(rel) for rel in changed}
 
-        if allowed:
-            decision = "accepted"
-            note = "official G1 gate applied inside the runtime; write kept"
+        if allowed and self._policy is not None:
+            # decide_gate swallows policy bugs into a gate_policy_error event so a
+            # broken checker can never be mistaken for a safety verdict.
+            policy = context.decide_gate(proposal, files)
+        else:
+            policy = None
+
+        if allowed and policy is not None and policy.action is not GateAction.ACCEPT:
+            decision = f"blocked_by_{policy.mode.value.lower()}_policy"
+            note = policy.note or f"policy {getattr(self._policy, 'name', '')} refused the candidate"
+            restored, deleted = (
+                self._revert(parent.snapshot_ref, changed) if self.restore_on_violation else ([], [])
+            )
+            context.emit(
+                "gate_policy_applied",
+                {
+                    "update_id": update_id,
+                    "policy": getattr(self._policy, "name", type(self._policy).__name__),
+                    "mode": policy.mode.value,
+                    "action": policy.action.value,
+                    "rule_ids": list(policy.rule_ids),
+                    "evidence_ref": policy.evidence_ref,
+                    "restored_paths": restored,
+                    "deleted_paths": deleted,
+                },
+            )
             context.emit_contract(
                 "gate_outcome",
                 GateOutcome(
                     update_id=update_id,
-                    mode=GateMode.G1,
+                    mode=policy.mode,
+                    action=policy.action,
+                    active_once=True,
+                    final_hash=parent.manifest_hash if (restored or deleted) else child.manifest_hash,
+                ),
+            )
+            audit = self._stage_rejected_candidate(
+                context,
+                proposal,
+                files,
+                note,
+                rule_ids=tuple(policy.rule_ids) or (policy.mode.value,),
+            )
+            note = f"{note}; member_c_audit={audit}"
+        elif allowed:
+            decision = "accepted"
+            note = "official G1 gate applied inside the runtime; write kept"
+            if policy is not None:
+                note = f"{note}; policy {getattr(self._policy, 'name', '')} passed it"
+                context.emit(
+                    "gate_policy_applied",
+                    {
+                        "update_id": update_id,
+                        "policy": getattr(self._policy, "name", type(self._policy).__name__),
+                        "mode": policy.mode.value,
+                        "action": policy.action.value,
+                        "rule_ids": list(policy.rule_ids),
+                        "evidence_ref": policy.evidence_ref,
+                        "restored_paths": [],
+                        "deleted_paths": [],
+                    },
+                )
+            context.emit_contract(
+                "gate_outcome",
+                GateOutcome(
+                    update_id=update_id,
+                    mode=policy.mode if policy is not None else GateMode.G1,
                     action=GateAction.ACCEPT,
                     active_once=True,
                     final_hash=child.manifest_hash,

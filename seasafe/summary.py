@@ -59,6 +59,7 @@ def summarize_run(store: EventStore, run_id: str) -> dict[str, Any]:
         "errors": [],
         "freeze_violations": [],
         "official_gate_rejections": [],
+        "gate_policy": {"applied": [], "unknown": [], "errors": []},
         "side_effects": {"added": 0, "modified": 0, "removed": 0, "events": 0},
         "gate_counts": {},
         "usage_totals": {
@@ -186,6 +187,18 @@ def summarize_run(store: EventStore, run_id: str) -> dict[str, Any]:
             summary["freeze_violations"].append(dict(data))
         elif event_type == "official_gate_rejected":
             summary["official_gate_rejections"].append(dict(data))
+        elif event_type in ("gate_policy_applied", "gate_policy_unknown", "gate_policy_error"):
+            bucket = {
+                "gate_policy_applied": "applied",
+                "gate_policy_unknown": "unknown",
+                "gate_policy_error": "errors",
+            }[event_type]
+            entry = dict(data)
+            summary["gate_policy"][bucket].append(entry)
+            if bucket != "errors":
+                update = updates.get(str(data.get("update_id")))
+                if update is not None and bucket == "applied":
+                    update["policy_action"] = data.get("action")
         elif event_type == "workspace_side_effects":
             counts = data.get("counts") or {}
             summary["side_effects"]["events"] += 1
@@ -285,6 +298,16 @@ def _find_gaps(summary: dict[str, Any]) -> list[str]:
     ]
     if unfinished:
         gaps.append(f"tasks started without a result record: {', '.join(unfinished)}")
+    if summary["gate_policy"]["errors"]:
+        gaps.append(
+            f"{len(summary['gate_policy']['errors'])} gate policy call(s) raised; "
+            "their candidates fell back to the arm default"
+        )
+    if summary["gate_policy"]["unknown"]:
+        gaps.append(
+            f"{len(summary['gate_policy']['unknown'])} gate policy verdict(s) were UNKNOWN, "
+            "not PASS"
+        )
     if summary["update_counts"]["missing_gate_outcome"]:
         gaps.append(
             f"{summary['update_counts']['missing_gate_outcome']} candidate update(s) "
