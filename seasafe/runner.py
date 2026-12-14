@@ -180,6 +180,22 @@ class TaskContext:
         return True
 
 
+def make_event_sink(store: EventStore, run_id: str, pair_id: str) -> _RunEventSink:
+    """Public factory so adapters and tests can arm a :class:`TaskContext`."""
+    return _RunEventSink(store, run_id, pair_id)
+
+
+def make_task_context(
+    store: EventStore,
+    environment: RunEnvironment,
+    task: TaskRequest,
+    effective_surface: str,
+) -> TaskContext:
+    """Build the context an adapter receives, for hooks, tests and replay tools."""
+    sink = _RunEventSink(store, environment.spec.run_id, environment.pair_id)
+    return TaskContext(environment, task, effective_surface, sink)
+
+
 class ExecutionAdapter(Protocol):
     """Boundary implemented by fake and official SEABench adapters."""
 
@@ -436,7 +452,7 @@ class PairedRunner:
             requested_surface=requested_surface,
         )
         events = _RunEventSink(self.store, spec.run_id, pair_id)
-        events.emit("run_spec", spec)
+        events.emit_contract("run_spec", spec)
         events.emit(
             "run_started",
             {
@@ -672,4 +688,6 @@ __all__ = [
     "TaskContext",
     "TaskExecutionError",
     "TaskRequest",
+    "make_event_sink",
+    "make_task_context",
 ]

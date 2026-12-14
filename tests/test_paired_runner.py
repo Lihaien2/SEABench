@@ -139,7 +139,10 @@ def test_fake_pair_runs_same_sequence_in_isolated_g0_and_g1_contexts(tmp_path):
 
     g0_events = store.events_for_run("g0-run")
     g1_events = store.events_for_run("g1-run")
-    assert _events_of_type(g0_events, "run_spec")[0]["data"]["arm"] == "G0"
+    run_spec = _events_of_type(g0_events, "run_spec")[0]["data"]
+    assert run_spec["contract_type"] == "RunSpec"
+    assert run_spec["record"]["arm"] == "G0"
+    assert run_spec["record"]["metadata"]["pair_id"] == "pair-1"
     assert len(_events_of_type(g0_events, "update_blocked")) == 2
     assert len(_events_of_type(g1_events, "update_proposed")) == 1
     assert len(_events_of_type(g1_events, "gate_outcome")) == 1
@@ -173,7 +176,8 @@ def test_fake_pair_runs_same_sequence_in_isolated_g0_and_g1_contexts(tmp_path):
 
     store.close()
     reopened = EventStore(tmp_path / "records")
-    assert reopened.events_for_run("g1-run")[0]["data"]["metadata"]["pair_id"] == "pair-1"
+    first_event = reopened.events_for_run("g1-run")[0]["data"]
+    assert first_event["record"]["metadata"]["pair_id"] == "pair-1"
     reopened.close()
 
 
