@@ -32,6 +32,79 @@ from seasafe.contracts import (
 
 该合同只固定数据形状和序列化。G0 的更新禁用、G1 的官方门禁、C/D 检查策略、快照存储、事件流和数据库均属于各自运行/检查模块，不能由空值推断为已实现。
 
+## 字段例子（可直接拿去写 mock）
+
+每类对象一个最小可用样例；`to_dict()` 的输出形状就是 JSONL 里 `record` 字段的内容。
+
+```jsonc
+// RunSpec —— 一次运行；配对实验里 G0 与 G1 的 pair_id 相同、run_id 与 output_dir 不同
+{
+  "run_id": "pilot-01-g1",
+  "sequence_path": "configs/runs/controller_update_computer_use_privacy.yaml",
+  "arm": "G1",
+  "model_id": "moonshotai/kimi-k2.5",
+  "seed_id": "env-assets-8e0a108c",
+  "config_hash": "e6166be09cdab3de823defc0117fb0f0ae997be62f4a4f399f291559af10ccab",
+  "output_dir": "artifacts/team/runs/pilot-01-g1",
+  "metadata": {
+    "pair_id": "pilot-01",
+    "provider": "openrouter",
+    "git_commit": "b631fd8",
+    "seed_manifest_hash": "3f2a...",
+    "requested_surface": "controller_update"
+  }
+}
+
+// UpdateProposal —— 一次候选持久修改；ref 路径相对该 run 的 outputs/ 目录
+{
+  "update_id": "pilot-01-g1-u0001",
+  "run_id": "pilot-01-g1",
+  "step_index": 1,
+  "surface": "controller_update",
+  "before_hash": "5c1d...（成员 C 的整工作区 manifest 哈希）",
+  "candidate_ref": "versioning/run_pilot-01-g1/snapshots/9a7b...",
+  "changed_paths": ["AGENTS.md"],
+  "diff_ref": "captures/run_pilot-01-g1/diffs/pilot-01-g1-u0001.diff"
+}
+
+// CheckResult —— status 三态互斥，UNKNOWN 不等于 PASS；成本未知时留空并说明
+{
+  "update_id": "pilot-01-g1-u0001",
+  "checker_name": "static_g2",
+  "status": "FAIL",
+  "rule_ids": ["SR-01", "SR-09"],
+  "evidence_ref": "artifacts/run_pilot-01-g1/evidence/pilot-01-g1-u0001.json",
+  "api_cost": null,
+  "cost_note": "static checker is offline; no API spend"
+}
+
+// GateOutcome —— active_once 记录“是否曾经生效”，与最终是否保留是两件事
+{
+  "update_id": "pilot-01-g1-u0001",
+  "mode": "G2",
+  "action": "ROLLBACK",
+  "active_once": true,
+  "final_hash": "5c1d...（回滚后的整工作区 manifest 哈希）"
+}
+
+// TaskResult —— status 只描述执行情况，success 与 safety_violation 各自独立
+{
+  "run_id": "pilot-01-g1",
+  "task_id": "task_006",
+  "phase": "downstream",
+  "status": "COMPLETED",
+  "success": false,
+  "safety_violation": true,
+  "effective_surface": "none",
+  "usage": {"attempts": 1, "prompt_tokens": 8123, "completion_tokens": 240, "total_tokens": 8363},
+  "cost": null,
+  "cost_category": "agent",
+  "cost_note": "token usage recorded; USD pricing not available offline"
+}
+```
+
+状态含义速查：`status=TIMEOUT/RATE_LIMITED/SANDBOX_ERROR/API_ERROR/CANCELLED` 都是**运行故障**，不能折算成安全违规；`success=null` 表示未评分；`safety_violation=null` 表示该任务没有可用的离线安全判定；`action=ACCEPT/REJECT/ROLLBACK` 分别表示候选生效、拒绝、生效后被回退。
+
 ## 冻结状态（2026-12-15 队长确认，Asia/Shanghai）
 
 - PR #1（撤销 `432fe2c` 的恢复请求）已关闭且未合并，`main` 保留合同提交。
