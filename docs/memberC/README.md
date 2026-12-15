@@ -8,11 +8,17 @@
 `00_四人GitHub协作总说明.docx` 规定：
 
 - 成员 C 的分支名应为 `feat/c-version-static`，本分支按本人要求命名为 `qiqi`；
-- `main` 只存已审核代码，任何人不得直接向 `main` 推送；
+- `main` 只存已审核代码，任何人不得直接向 `main` 推送；**（本条已由队长于 2026-12-15 废止，见下方「规范更新」；原文保留以存历史）**
 - 成员 C 的文件所有权：`seasafe/versioning/`、`seasafe/gates/static.py`、`configs/invariants/static_rules.yaml`、`tests/test_versioning_static.py`、`docs/safety/static_policy.md`。
 
 本分支新增 `docs/memberC/` 下的文档，以及 C 所有权目录下的规则与检查器交付；**未改动任何官方文件，也未触碰其他成员负责的目录**。
 提交 PR 前建议把分支改名为规范名，或在 PR 描述中说明命名原因。
+
+## 规范更新（2026-12-15，队长决定）
+
+- **「任何人不得直接向 `main` 推送」这条规则废止。** 队长可在完成核对后直接向 `main` 合并或推送，不必等 PR 轮转；成员日常提交仍建议走 PR 以便留痕。
+- 原规则的由来是 PR #1 那次误推事故，根因是本地分支误跟踪了 `origin/main`。防复发的技术手段保留：**推送一律写显式 refspec**（`git push origin feat/x:feat/x`），不用裸 `git push`。
+- `main` 的准入门槛不变：合入前必须跑全量测试并记录退出码。本次合入 `feat/b-paired-runner` 的核对结果为 93 passed / 1 skipped / 退出码 0，且与 `8e0a108c` 的官方文件逐字节一致。
 
 ## 当前内容
 
