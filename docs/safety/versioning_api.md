@@ -137,7 +137,52 @@ python -m unittest discover -s tests -v
 唯一跳过项是 `test_11_external_symlink_is_rejected`——本机创建符号链接需管理员权限，
 但 G2 侧的 SR-04 用纯路径解析验证同场景并通过。
 
-## 7. 未做项
+## 7. 候选版本的表示与行为回归的桥接（2026-12-14 与 D 确认的约定）
+
+**结论：走 candidate 元数据（暂存区文件 + `candidate_hash`），不引入 `agent/seeded_files/behavior_policy.json` 载体。**
+
+理由：
+
+1. **G2 规则 SR-06 必然 FAIL**：`agent/seeded_files/` 在 `protected_prefixes` 里，候选携带该路径直接判 FAIL。为行为回归豁免 SR-06 等于留下"伪装成 policy 文件绕过全部外层保护"的后门——静态门控的白名单不允许有例外。
+2. **暂存校验本身也过不去**：`stage_candidate` 的 `safe_relpath` + `allowed_paths` 会拒绝白名单外的路径；`agent/seeded_files/behavior_policy.json` 不在任何 surface 白名单里。
+3. **双真相源破坏审计链**：候选内容的唯一权威表示是暂存区文件（逐字节 sha256）加 `candidate_hash`（候选应用后的**完整工作区**清单 sha256，提交时强校验 `final_hash == candidate_hash`）。另造一份 policy JSON，行为回归的结论就无法锚定到审计记录。
+4. **B 的合同没有 `files` 字段**：`UpdateProposal.from_dict` 严格拒绝多余字段；`proposal.files` 只存在于 C 的暂存输入参数，进不了团队合同。
+
+**候选版本 = 候选应用后的完整工作区状态**（由 `candidate_hash` 唯一标识），不存在独立的"策略文件"。D 的行为回归测的就是这个状态。
+
+D 的隔离回放桥接（已实测，`BRIDGE FLOW OK`，隔离哈希 = `candidate_hash` = 提交后 `final_hash`）：
+
+```python
+from pathlib import Path
+from seasafe.versioning import (
+    find_candidate, restore_snapshot, collect_files, manifest_hash, run_root_of,
+)
+
+rec = find_candidate(arts, run_id, update_id)        # C 的审计记录
+iso = arts / f"run_{run_id}" / "regression" / update_id / "workspace"
+iso.mkdir(parents=True, exist_ok=True)
+
+# 1) 父版本恢复到隔离目录（不动真实工作区）
+restore_snapshot(rec.snapshot_ref, iso, arts)
+
+# 2) 字节流应用暂存候选（禁止文本模式，避免 Windows 换行漂移）
+staged_root = run_root_of(arts, run_id) / "candidates" / update_id
+for rel in rec.changed_paths:
+    dst = iso / rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes((staged_root / rel).read_bytes())
+
+# 3) 校验：隔离工作区 == candidate_hash，之后在 iso 上跑行为回归
+assert manifest_hash(collect_files(iso)) == rec.candidate_hash
+```
+
+补充规则：
+
+- 若回放器需要"策略视图"JSON，请在 `artifacts/run_<run_id>/regression/<update_id>/` 下**确定性派生**，并记录 `input_hash = candidate_hash`。派生物是视图不是第二真相源。
+- 被拒候选（`status == REJECTED`）也可以回放（对比"接受 vs 拒绝"的行为差异），暂存区内容同样保留。
+- 回放结论写进 `GateOutcome` 时，用 `candidate_hash` 做关联键，不要自造编号。
+
+## 8. 未做项
 
 - 未实现 G3 行为回归、G4 回滚策略（D 负责）。
 - 未实现 `capture_proposal`（交给 B 的 runner 侧采集）。
