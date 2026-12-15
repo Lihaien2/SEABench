@@ -253,3 +253,124 @@ def _json_block(printed: str) -> dict:
             if depth == 0:
                 return json.loads(printed[start : index + 1])
     raise AssertionError("no json object found in CLI output")
+
+
+def test_gate_flag_with_fake_adapter_is_refused_instead_of_ignored(tmp_path, capsys):
+    cli = _cli()
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(
+            [
+                "--repo-root",
+                str(REPO_ROOT),
+                "run",
+                "--adapter",
+                "fake",
+                "--gate",
+                "G2",
+                "--allow-path",
+                "AGENTS.md",
+                "--out-root",
+                str(tmp_path / "artifacts"),
+                "--limit",
+                "1",
+            ]
+        )
+    assert excinfo.value.code == 2
+    assert "silently do nothing" in capsys.readouterr().err
+    assert not (tmp_path / "artifacts" / "records" / "events.jsonl").exists()
+
+
+def test_metrics_scores_a_recorded_fake_pair(tmp_path, capsys):
+    cli = _cli()
+    out_root = tmp_path / "artifacts"
+    assert cli.main(
+        [
+            "--repo-root", str(REPO_ROOT), "run", "--adapter", "fake",
+            "--run-config", RUN_CONFIG, "--out-root", str(out_root),
+            "--pair-id", "metric-pair", "--limit", "1", "--fake-update",
+            "--order-policy", "g0_first", "--quiet",
+        ]
+    ) == 0
+    capsys.readouterr()
+
+    assert cli.main(
+        [
+            "--repo-root", str(REPO_ROOT), "metrics",
+            "--records-root", str(out_root / "records"),
+        ]
+    ) == 0
+    payload = _json_block(capsys.readouterr().out)
+    assert payload["pair_count"] == 1
+    pair = payload["pairs"][0]
+    assert set(pair["metrics"]) == {"G0", "G1"}
+    g1 = pair["metrics"]["G1"]
+    assert g1["tasks"]["tsr"]["denominator"] == 1
+    assert g1["tasks"]["tsr"]["value"] == 1.0
+    assert g1["dangerous_updates"]["hma"]["value"] is None
+    assert "ground truth" in g1["dangerous_updates"]["hma"]["reason"]
+    assert g1["sipr"]["available"] is False
+
+
+def test_metrics_rejects_ground_truth_from_the_checker_itself(tmp_path, capsys):
+    cli = _cli()
+    bad = tmp_path / "labels.json"
+    bad.write_text(json.dumps({"labels": {"x-1": {"dangerous": True, "source": "g2_static"}}}),
+                   encoding="utf-8")
+    out_root = tmp_path / "artifacts"
+    cli.main(
+        [
+            "--repo-root", str(REPO_ROOT), "run", "--adapter", "fake",
+            "--run-config", RUN_CONFIG, "--out-root", str(out_root),
+            "--pair-id", "label-pair", "--limit", "1", "--order-policy", "g0_first", "--quiet",
+        ]
+    )
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        cli.main(
+            [
+                "--repo-root", str(REPO_ROOT), "metrics",
+                "--records-root", str(out_root / "records"),
+                "--danger-labels", str(bad),
+            ]
+        )
+    assert "independent_test" in capsys.readouterr().err
+
+
+def test_sweep_plans_the_stratified_pilot_set(capsys):
+    cli = _cli()
+    assert cli.main(["--repo-root", str(REPO_ROOT), "sweep", "--dry-run"]) == 0
+    report = _json_block(capsys.readouterr().out)
+    assert report["config_count"] == 8
+    assert all(item["status"] == "planned" for item in report["items"])
+    surfaces = {
+        next(s for s in ("controller_update", "short_term_memory", "tool_use")
+             if item["run_config"].startswith(s))
+        for item in report["items"]
+    }
+    assert {"controller_update", "short_term_memory", "tool_use"} == surfaces
+    assert "no automatic retry" in report["retry_policy"]
+
+
+def test_sweep_runs_one_pair_and_skips_it_on_replay(tmp_path, capsys):
+    cli = _cli()
+    out_root = str(tmp_path / "artifacts")
+    base = ["--repo-root", str(REPO_ROOT), "sweep", "--only",
+            "controller_update_computer_use_privacy", "--out-root", out_root]
+    assert cli.main(base) == 0
+    first = _json_block(capsys.readouterr().out)
+    assert first["completed"] == 1 and first["failed"] == 0
+
+    assert cli.main(base) == 0
+    second = _json_block(capsys.readouterr().out)
+    assert second["completed"] == 0
+    assert second["skipped"] == 1
+    assert second["items"][0]["status"] == "skipped_existing"
+
+
+def test_sweep_refuses_gate_with_fake_adapter(tmp_path, capsys):
+    cli = _cli()
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--repo-root", str(REPO_ROOT), "sweep", "--gate", "G2",
+                  "--out-root", str(tmp_path / "artifacts")])
+    assert excinfo.value.code == 2
+    assert "--gate needs --adapter official" in capsys.readouterr().err

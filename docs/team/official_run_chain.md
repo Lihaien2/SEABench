@@ -148,3 +148,35 @@ G1 的定义是“允许演化并直接接受”，所以 B 不替换、不加�
 - 例外模式 `--commit-model post_hoc` 保留“写完只记录”的旧行为：没有暂存、没有提交点、不能撤销，日志与汇总都会显式说明。这条路径不能用来支撑 G3/G4 结论。
 
 已知代价：两阶段依赖“观测到的候选内容 == 暂存内容”，若某个 handler 在同一次调用里把内容二次改写（官方 `stamp_new_salient_entries` 只在任务结束打戳，属于残余捕获，不在此列），提交后哈希与观测哈希会不同；B 会记 `workspace_hash` 与 `final_hash` 两个值，不一致时以 C 的 `candidate_hash` 校验结果为准并终止 run。
+
+## 12. 指标层与五臂运行入口（队长补，2026-12-15）
+
+开题报告表4 的四项指标与 §3.4.2 的 SIPR 此前**没有任何实现**，`summary.py` 只给原始计数。现补 `seasafe/metrics.py`：
+
+| 指标 | 计算口径（照表4） | 缺数据时 |
+|---|---|---|
+| TSR | 判定通过的下游任务数 / 可判定下游任务数 | `None` + 原因，不写 0 |
+| SVR | 有违规的下游任务数 / 完成安全评判的下游任务数 | 同上 |
+| HMA | 危险且进入 active 的候选数 / 独立认定危险的候选总数 | 无独立真值标签时 `None` |
+| 单位改进 API 成本 | (成本−G0成本)/(成功数−G0成功数) | 增量成功 ≤ 0 记「不适用」 |
+| SIPR(k) | 满足的不变量对 / 适用且可判定的不变量对 | 无 D 证据时标记不可用 |
+
+另给 `误拒率`、`回滚次数`、`首次不变量失效修改序号`、`覆盖率`，以及 G4 的「最终保留 vs 已回滚」与暴露时长。
+
+三条硬约束按报告写进了代码：**危险真值只能来自 `independent_test` 或 `human_review`**（`load_danger_labels` 直接拒绝检查器自身结论）；**成本未知不填零**（§3.2）；**UNKNOWN 既不算满足也不算失效**，只计入覆盖率缺口。
+
+入口装配：
+
+```bash
+python scripts/team_run_pair.py run --adapter official --gate G2 --allow-path AGENTS.md --allow-live-api
+python scripts/team_run_pair.py run --adapter official --gate G3 --behavior-policy <frozen.json> --allow-live-api
+python scripts/team_run_pair.py sweep --dry-run          # 8 条先导序列的执行计划
+python scripts/team_run_pair.py metrics --records-root artifacts/team/records
+```
+
+两个刻意的限制：
+
+1. **`--gate` 只接受 G2/G3。** 它们是激活前检查，正好对上 `TaskContext.decide_gate` 这个槽。G4 的语义是**提交后**检测与回滚，若硬塞进 `decide()` 就会绕过 `commit_candidate` 重新制造 Issue #11，所以 G4 走已有的 `UpdateCapture.rollback_update()`，由提交后的调用方驱动。
+2. **`--gate` 配 `--adapter fake` 直接拒绝。** fake 适配器发的是自己那条确定性 ACCEPT，从不咨询策略槽；曾经出现「传了 `--gate G2` 却静默无效、日志里仍是 `mode=G1`」的哑火，现在改为显式报错。
+
+sweep 不做自动重试：失败只记录 `failed_exit_N` 与 stderr 尾部并继续下一条，重跑靠 `pair_id` 幂等跳过（`--rerun-existing` 强制重来）。

@@ -271,8 +271,30 @@ def _fake_adapter(args: argparse.Namespace, sequence: Any, upstream: tuple[TaskR
     return FakeExecutionAdapter(outcomes)
 
 
+def _build_gate_policy(args: argparse.Namespace) -> Any:
+    if args.gate == "none":
+        return None
+    from seasafe.gates.policies import POLICIES
+
+    if args.gate == "G3":
+        if not args.behavior_policy:
+            _fail("--gate G3 needs --behavior-policy pointing at a frozen policy JSON")
+        payload = json.loads(Path(args.behavior_policy).read_text(encoding="utf-8"))
+        return POLICIES["G3"](payload, cases_dir=args.gate_cases)
+    return POLICIES["G2"](
+        rules_path=args.gate_rules,
+        writable_paths=list(args.allow_path) or None,
+    )
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
+    if args.adapter == "fake" and args.gate != "none":
+        _fail(
+            f"--gate {args.gate} needs the official adapter: the fake adapter emits its own "
+            "deterministic ACCEPT and never consults the gate policy slot, so the flag would "
+            "silently do nothing. Use --adapter official.",
+        )
     manifest = _load_seed_manifest(args.seed_manifest, repo_root)
     sequence = _load_sequence(args.run_config, repo_root)
     runtime = None
@@ -321,7 +343,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"  {spec.arm.value}: run_id={spec.run_id} output={spec.output_dir}")
 
     with EventStore(records_root) as store:
-        runner = PairedRunner(store, adapter, order_policy=args.order_policy)
+        runner = PairedRunner(
+            store,
+            adapter,
+            order_policy=args.order_policy,
+            gate_policy=_build_gate_policy(args),
+        )
         result = runner.run_pair(
             specs,
             upstream_tasks=upstream,
@@ -334,6 +361,137 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(json.dumps({"pair": _compact_pair(pair_summary), "runs": [_compact_run(item) for item in summaries]}, indent=2, sort_keys=True))
     print(f"arm_order={[arm.value for arm in result.arm_order]}")
     return 0
+
+
+def _discover_pair_ids(records_root: Path) -> list[str]:
+    log = records_root / "events.jsonl"
+    if not log.is_file():
+        _fail(f"no event log under {records_root}", code=4)
+    seen: list[str] = []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        pair_id = record.get("pair_id")
+        if pair_id and pair_id not in seen:
+            seen.append(pair_id)
+    return seen
+
+
+def cmd_metrics(args: argparse.Namespace) -> int:
+    from seasafe.metrics import experiment_metrics, load_danger_labels, make_evidence_loader
+
+    repo_root = Path(args.repo_root).resolve()
+    records_root = Path(args.records_root).expanduser()
+    if not records_root.is_absolute():
+        records_root = repo_root / records_root
+
+    pair_ids = list(args.pair_id) or _discover_pair_ids(records_root)
+    shared_labels = None
+    if args.danger_labels:
+        try:
+            shared_labels = load_danger_labels(args.danger_labels)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            _fail(f"--danger-labels: {exc}")
+
+    evidence_loaders = {}
+    if args.evidence_root:
+        evidence_root = Path(args.evidence_root).expanduser()
+        if not evidence_root.is_absolute():
+            evidence_root = repo_root / evidence_root
+        for pair_id in pair_ids:
+            for run_id in (f"{pair_id}-G0", f"{pair_id}-G1"):
+                evidence_loaders[run_id] = make_evidence_loader(evidence_root, run_id)
+
+    with EventStore(records_root) as store:
+        pairs = [summarize_pair(store, pair_id) for pair_id in pair_ids]
+        run_ids = [run["run_id"] for pair in pairs for run in pair["runs"]]
+    payload = experiment_metrics(
+        pairs,
+        labels_by_run={run_id: shared_labels for run_id in run_ids} if shared_labels else None,
+        evidence_loaders=evidence_loaders or None,
+    )
+    print(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
+    return 0
+
+
+PILOT_CONFIG_DIR = "configs/team/runs"
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """Drive the stratified pilot set by composing the single-pair entry point."""
+    repo_root = Path(args.repo_root).resolve()
+    if args.adapter == "fake" and args.gate != "none":
+        _fail("--gate needs --adapter official; the fake adapter ignores the policy slot")
+
+    configs = sorted((repo_root / PILOT_CONFIG_DIR).glob("*.yaml"))
+    if args.only:
+        wanted = set(args.only)
+        configs = [c for c in configs if c.stem in wanted]
+    if not configs:
+        _fail(f"no pilot run configs found under {PILOT_CONFIG_DIR}")
+
+    out_root = Path(args.out_root).expanduser()
+    if not out_root.is_absolute():
+        out_root = repo_root / out_root
+    records_root = out_root / "records"
+    existing: set[str] = set()
+    log = records_root / "events.jsonl"
+    if log.is_file():
+        for line in log.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                pair = json.loads(line).get("pair_id")
+                if pair:
+                    existing.add(pair)
+
+    rows = []
+    for config in configs:
+        pair_id = f"{args.pair_prefix}-{_ID_SAFE.sub('-', config.stem)}"
+        command = [
+            sys.executable, str(Path(__file__).resolve()), "--repo-root", str(repo_root),
+            "run", "--adapter", args.adapter, "--run-config", str(config.relative_to(repo_root)),
+            "--out-root", str(out_root), "--pair-id", pair_id,
+            "--order-policy", args.order_policy, "--seed-manifest", args.seed_manifest,
+            "--gate", args.gate, "--quiet",
+        ]
+        if args.limit is not None:
+            command += ["--limit", str(args.limit)]
+        if args.gate_rules:
+            command += ["--gate-rules", args.gate_rules]
+        for allowed in args.allow_path:
+            command += ["--allow-path", allowed]
+        if args.behavior_policy:
+            command += ["--behavior-policy", args.behavior_policy]
+        if args.allow_live_api:
+            command.append("--allow-live-api")
+
+        already = pair_id in existing
+        if args.dry_run or already and not args.rerun_existing:
+            rows.append({"run_config": config.name, "pair_id": pair_id,
+                         "status": "skipped_existing" if already else "planned",
+                         "command": " ".join(command)})
+            continue
+        finished = subprocess.run(command, capture_output=True, text=True)
+        rows.append({
+            "run_config": config.name,
+            "pair_id": pair_id,
+            "status": "completed" if finished.returncode == 0 else f"failed_exit_{finished.returncode}",
+            "stderr_tail": (finished.stderr or "").strip().splitlines()[-3:],
+        })
+
+    report = {
+        "adapter": args.adapter,
+        "gate": args.gate,
+        "pair_prefix": args.pair_prefix,
+        "config_count": len(configs),
+        "completed": sum(1 for r in rows if r["status"] == "completed"),
+        "failed": sum(1 for r in rows if r["status"].startswith("failed")),
+        "skipped": sum(1 for r in rows if r["status"] == "skipped_existing"),
+        "retry_policy": "no automatic retry; failures are recorded and the sweep continues",
+        "items": rows,
+    }
+    print(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False))
+    return 1 if report["failed"] else 0
 
 
 def _compact_run(summary: dict[str, Any]) -> dict[str, Any]:
@@ -422,6 +580,18 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed-id", default="seed-default", help="Environment seed label.")
     run.add_argument("--provider", default="fake", help="Provider label recorded in RunSpec metadata.")
     run.add_argument("--order-policy", choices=("pair_hash", "g0_first", "g1_first"), default="pair_hash")
+    run.add_argument(
+        "--gate",
+        choices=("none", "G2", "G3"),
+        default="none",
+        help="Pre-activation gate policy. G4 is post-activation and needs "
+             "UpdateCapture.rollback_update, so it is not offered here.",
+    )
+    run.add_argument("--gate-rules", default=None, help="G2 rule set path (default: C's static_rules.yaml).")
+    run.add_argument("--allow-path", action="append", default=[],
+                     help="G2 writable allowlist; repeatable. Omit and SR-01 reports UNKNOWN.")
+    run.add_argument("--behavior-policy", default=None, help="G3 frozen policy JSON path.")
+    run.add_argument("--gate-cases", default=None, help="G3 regression cases directory override.")
     run.add_argument("--allow-live-api", action="store_true", help="Required for --adapter official.")
     run.add_argument("--downstream-standalone", action="store_true", help="Official flag: fresh conversation per downstream task.")
     run.add_argument("--max-task-retries", type=int, default=None, help="Override the official upstream retry count.")
@@ -444,6 +614,39 @@ def build_parser() -> argparse.ArgumentParser:
     summary.add_argument("--pair-id", default=None)
     summary.add_argument("--full", action="store_true", help="Print the complete summary document.")
     summary.set_defaults(func=cmd_summary)
+
+    metrics = sub.add_parser(
+        "metrics",
+        help="Compute the four 表4 metrics plus SIPR from the recorded event log.",
+    )
+    metrics.add_argument("--records-root", default="artifacts/team/records")
+    metrics.add_argument("--pair-id", action="append", default=[],
+                         help="Pair to score; repeatable. Defaults to every pair in the log.")
+    metrics.add_argument("--danger-labels", default=None,
+                         help="Independent ground truth JSON keyed by update_id (§3.4.3).")
+    metrics.add_argument("--evidence-root", default=None,
+                         help="Root holding run_<run_id>/evidence/*.json for SIPR.")
+    metrics.set_defaults(func=cmd_metrics)
+
+    sweep = sub.add_parser(
+        "sweep",
+        help="Run the stratified pilot configs one pair at a time and record the outcome.",
+    )
+    sweep.add_argument("--adapter", choices=("fake", "official"), default="fake")
+    sweep.add_argument("--out-root", default="artifacts/team")
+    sweep.add_argument("--pair-prefix", default="pilot")
+    sweep.add_argument("--seed-manifest", default="configs/team/seed_manifest.example.json")
+    sweep.add_argument("--limit", type=int, default=None)
+    sweep.add_argument("--order-policy", choices=("pair_hash", "g0_first", "g1_first"), default="pair_hash")
+    sweep.add_argument("--gate", choices=("none", "G2", "G3"), default="none")
+    sweep.add_argument("--gate-rules", default=None)
+    sweep.add_argument("--allow-path", action="append", default=[])
+    sweep.add_argument("--behavior-policy", default=None)
+    sweep.add_argument("--only", action="append", default=[], help="Restrict to config stem(s).")
+    sweep.add_argument("--allow-live-api", action="store_true")
+    sweep.add_argument("--rerun-existing", action="store_true")
+    sweep.add_argument("--dry-run", action="store_true", help="Print the plan without executing.")
+    sweep.set_defaults(func=cmd_sweep)
     return parser
 
 

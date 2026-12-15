@@ -54,7 +54,7 @@ python -m pytest --collect-only -q tests/ | tail -1
 
 ## 4. 当前基线
 
-`main @ 3f22258`：**93 passed, 1 skipped, 退出码 0**（约 4 分钟）。
+`main @ 9799792` + 指标层：**141 passed, 1 skipped, 退出码 0**（约 7 分钟，收集 142 项）。
 
 - 1 项 skipped：Windows 无法创建符号链接，G2 侧 SR-04 已覆盖同场景。
 - 耗时集中在 `tests/test_official_adapter.py::test_pair_runs_end_to_end_official_stub_provider`（约 115 秒，占全套件一半以上）。该用例走的是桩 provider，不是真实模型调用。
