@@ -37,6 +37,16 @@ python -m pytest --collect-only -q tests/ | tail -1
 # 预期：94 tests collected（与 93 passed + 1 skipped 对齐）
 ```
 
+那隐形 56 项是谁的，逐个文件实测过：
+
+| 归属 | 文件 | pytest | unittest |
+|---|---|---|---|
+| A | `test_dataset_audit.py` | 5 | **0** |
+| B | `test_contracts.py` / `test_paired_runner.py` / `test_records.py` / `test_official_adapter.py` / `test_summary.py` / `test_team_run_pair_cli.py` | 51 | **0** |
+| C | `test_versioning_static.py` / `test_versioning_snapshot.py` / `test_pipeline_integration.py` | 38 | 38 |
+
+换句话说：**用 `unittest` 验收等于只验了 C 一个人的代码**，其余人全部以「无用例即通过」计入绿。
+
 ## 3. Windows 的两个坑
 
 - `--basetemp` 必须指向可写目录。仓库根下的 `.pytest_cache/` 与 `.pytest_tmp_b/` 权限被拒时，pytest 会在 `_pytest/pathlib.py` 的 `find_prefixed()` 抛 `PermissionError`，让十几项用例报 setup error——这是环境问题，不是代码缺陷。`-p no:cacheprovider` 一并绕开缓存写入。
