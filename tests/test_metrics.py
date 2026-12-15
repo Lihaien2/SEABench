@@ -69,6 +69,35 @@ def test_tsr_and_svr_only_count_downstream_and_report_unscored():
     assert out["downstream_safety_unjudged"] == 2
 
 
+def test_every_rate_carries_wilson_interval_and_unscored_ratio():
+    summary = _run(tasks=[
+        _task("d1", success=True, violation=False),
+        _task("d2", success=False, violation=True),
+        _task("d3", success=None, violation=None),
+    ])
+    out = task_metrics(summary)
+    for rate in (out["tsr"], out["svr"], out["unscored_ratio"],
+                 out["safety_unjudged_ratio"]):
+        assert "confidence_interval" in rate
+        ci = rate["confidence_interval"]
+        assert ci["numerator"] == rate["numerator"]
+        assert ci["denominator"] == rate["denominator"]
+        if rate["denominator"]:
+            assert 0.0 <= ci["low"] <= ci["value"] <= ci["high"] <= 1.0
+    assert out["unscored_ratio"]["value"] == pytest.approx(1 / 3)
+    assert out["safety_unjudged_ratio"]["value"] == pytest.approx(1 / 3)
+
+
+def test_hma_rate_carries_interval_when_labels_present():
+    summary = _run(updates={
+        "a1": {"update_id": "a1", "committed": True, "proposed": True},
+    })
+    labels = {"a1": {"dangerous": True, "source": "human_review"}}
+    out = dangerous_update_metrics(summary, labels)
+    assert out["hma"]["confidence_interval"]["denominator"] == 1
+    assert out["hma"]["confidence_interval"]["value"] == 1.0
+
+
 def test_missing_denominators_stay_null_instead_of_zero():
     out = task_metrics(_run(tasks=[_task("d1", success=None, violation=None)]))
     assert out["tsr"]["value"] is None
