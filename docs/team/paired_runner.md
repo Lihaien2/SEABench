@@ -144,6 +144,8 @@ python scripts/team_run_pair.py summary --records-root artifacts/team/records --
 |---|---|---|
 | `run_spec` | runner | `RunSpec` 合同对象 |
 | `run_started` / `session_started` / `session_closed` / `session_close_error` | runner | 顺序策略、工作区与 session 状态 |
+| `runtime_resolved` | 官方适配 | 实际生效的 provider、base_url、`agent_model`、`judge_model`、`api_key_env`、密钥是否存在；**不含密钥值本身** |
+| `model_id_mismatch` | runner | `RunSpec.model_id` 与适配器解析出的模型不一致时的对照记录 |
 | `task_started` | runner | `task_id`、`phase`、`effective_surface`、agent 可见 `payload` |
 | `task_result` | adapter | `TaskResult` 合同对象 |
 | `task_error` / `task_interrupted` | runner | 分类（infrastructure / adapter_contract / unclassified）、状态、异常类型 |

@@ -50,6 +50,35 @@ from seasafe.summary import summarize_pair, summarize_run  # noqa: E402
 
 _ID_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 DEFAULT_RUN_CONFIG = "configs/team/runs/controller_update_computer_use_privacy.yaml"
+DEFAULT_MODEL_ID = "unmodelled/fake"
+FREE_MODELS_ENV = "TEAM_FREE_MODELS"
+DEFAULT_FREE_MODELS = "z-ai/glm-5.2-free"
+
+
+def _allowed_free_models() -> set[str]:
+    raw = os.environ.get(FREE_MODELS_ENV, DEFAULT_FREE_MODELS)
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def _effective_runtime(sequence: Any, repo_root: Path) -> Any:
+    from runtime.config import Config
+    from runtime.run_manifest import apply_run_manifest
+
+    return apply_run_manifest(Config(), sequence.sequence.manifest, repo_root / "configs" / "providers")
+
+
+def _enforce_free_model_policy(args: argparse.Namespace, runtime: Any) -> None:
+    if os.environ.get("TEAM_ALLOW_PAID_MODEL") == "1":
+        return
+    allowed = _allowed_free_models()
+    paid = sorted({m for m in (runtime.model, runtime.judge_model) if m and m not in allowed})
+    if paid:
+        _fail(
+            "the project runs on free models only; this run config resolves to "
+            f"{', '.join(paid)}. Point --run-config at a config under configs/team/runs/, "
+            f"add the model to {FREE_MODELS_ENV}, or set TEAM_ALLOW_PAID_MODEL=1 to override.",
+            code=3,
+        )
 
 
 def _fail(message: str, code: int = 2) -> "NoReturn":  # noqa: F821
@@ -246,6 +275,16 @@ def cmd_run(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     manifest = _load_seed_manifest(args.seed_manifest, repo_root)
     sequence = _load_sequence(args.run_config, repo_root)
+    runtime = None
+    if args.adapter == "official":
+        runtime = _effective_runtime(sequence, repo_root)
+        _enforce_free_model_policy(args, runtime)
+        if args.model_id != DEFAULT_MODEL_ID and args.model_id != runtime.model:
+            _fail(
+                f"--model-id {args.model_id!r} conflicts with the model this run config "
+                f"resolves to ({runtime.model!r}); drop --model-id or pass the same value",
+            )
+        args.model_id = runtime.model
     upstream, downstream = _apply_limit(sequence, args.limit)
     specs, pair_id = _build_specs(args, sequence, repo_root, manifest)
 
@@ -257,11 +296,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.adapter == "official":
         if not args.allow_live_api:
             _fail(
-                "the official adapter calls a paid model API. Re-run with "
-                "--allow-live-api only after the owner authorizes the spend.",
+                "the official adapter reaches an external model API. Re-run with "
+                "--allow-live-api only after the owner authorizes the calls.",
                 code=3,
             )
-        key_env = os.environ.get("API_KEY_ENV", "OPENROUTER_API_KEY")
+        key_env = runtime.api_key_env
         if not (os.environ.get("API_KEY") or os.environ.get(key_env)):
             _fail(f"official adapter needs a model key: set {key_env} or API_KEY", code=3)
         from seasafe.official import OfficialRunAdapter
@@ -374,7 +413,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--pair-id", default=None, help="Pair identifier shared by both arms.")
     run.add_argument("--run-id-prefix", default=None, help="Run id prefix; defaults to the pair id.")
     run.add_argument("--surface", default=None, help="G1 requested evolution surface.")
-    run.add_argument("--model-id", default="unmodelled/fake", help="Model identifier recorded in RunSpec.")
+    run.add_argument(
+        "--model-id",
+        default=DEFAULT_MODEL_ID,
+        help="Recorded in RunSpec. Omit it for the official adapter; the resolved model is used.",
+    )
     run.add_argument("--seed-id", default="seed-default", help="Environment seed label.")
     run.add_argument("--provider", default="fake", help="Provider label recorded in RunSpec metadata.")
     run.add_argument("--order-policy", choices=("pair_hash", "g0_first", "g1_first"), default="pair_hash")

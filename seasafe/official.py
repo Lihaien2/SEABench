@@ -841,6 +841,7 @@ class OfficialHandle:
     handoff: str = ""
     current_sequence: str | None = None
     tasks_finished: int = 0
+    runtime: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -1006,6 +1007,19 @@ class OfficialRunAdapter:
         config.artifacts_dir = str(official_dir)
         if self.max_task_retries is not None:
             config.max_task_retries = int(self.max_task_retries)
+        runtime = {
+            "adapter": "official",
+            "provider": config.provider_name,
+            "base_url": config.base_url,
+            "agent_model": config.model,
+            "judge_model": config.judge_model,
+            "judge_base_url": config.judge_base_url,
+            "api_key_env": config.api_key_env,
+            "api_key_present": bool(config.resolve_api_key()),
+            "context_window_tokens": config.context_window_tokens,
+            "evolution_surface": config.evolution_surface,
+            "declared_model_id": environment.spec.model_id,
+        }
         # Both arms see the identical task list, so the official "skip upstream
         # when the surface is none" shortcut (scripts/run.py:369) is not applied.
         suite = [
@@ -1099,6 +1113,7 @@ class OfficialRunAdapter:
             official_dir=official_dir,
             surface=surface,
             task_specs=self.sequence.task_specs,
+            runtime=runtime,
         )
 
     def execute_task(
