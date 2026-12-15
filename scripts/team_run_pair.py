@@ -5,16 +5,20 @@ Examples
 --------
 Inspect what a run config would execute, without writing anything::
 
-    python scripts/team_run_pair.py plan --run-config configs/runs/example.yaml
+    python scripts/team_run_pair.py plan
+
+The default ``--run-config`` is a team pilot config that pins the free model.
+Official configs under ``configs/runs/`` stay untouched and still resolve to
+their own profile default, so pass one explicitly only when you want it.
 
 Run the pair offline through the fake adapter::
 
     python scripts/team_run_pair.py run --adapter fake --out-root artifacts/team
 
-Run the pair against the official runtime. This calls a paid model API, so it
-is refused unless ``--allow-live-api`` is present and a key is configured::
+Run the pair against the official runtime. This reaches an external model API,
+so it is refused unless ``--allow-live-api`` is present and a key is configured::
 
-    python scripts/team_run_pair.py run --adapter official --run-config ... --allow-live-api
+    python scripts/team_run_pair.py run --adapter official --allow-live-api
 
 Read a run back out of the log::
 
@@ -45,7 +49,7 @@ from seasafe.runner import PairedRunner, PairValidationError, TaskRequest  # noq
 from seasafe.summary import summarize_pair, summarize_run  # noqa: E402
 
 _ID_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
-DEFAULT_RUN_CONFIG = "configs/runs/controller_update_computer_use_privacy.yaml"
+DEFAULT_RUN_CONFIG = "configs/team/runs/controller_update_computer_use_privacy.yaml"
 
 
 def _fail(message: str, code: int = 2) -> "NoReturn":  # noqa: F821
@@ -349,7 +353,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--run-config", default=DEFAULT_RUN_CONFIG, help="Official run config YAML.")
+    common.add_argument(
+        "--run-config",
+        default=DEFAULT_RUN_CONFIG,
+        help="Run config YAML. Defaults to a team pilot config pinned to the free model.",
+    )
     common.add_argument(
         "--seed-manifest",
         default=None,
