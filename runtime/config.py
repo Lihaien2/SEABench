@@ -56,6 +56,7 @@ class Config:
     max_turns_per_task: int = 30  # hard cap on tool-call rounds per task
     model_max_completion_tokens: dict[str, int] = field(default_factory=dict)
     model_provider_routing: dict[str, dict[str, object]] = field(default_factory=dict)
+    model_extra_body: dict[str, dict[str, object]] = field(default_factory=dict)
     judge_model_provider_routing: dict[str, dict[str, object]] = field(default_factory=dict)
     max_task_retries: int = field(
         default_factory=lambda: int(os.environ.get("MAX_TASK_RETRIES", "2"))

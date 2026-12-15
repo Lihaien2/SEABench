@@ -1329,6 +1329,7 @@ class OfficialRunAdapter:
                 "agent_model": config.model,
                 "judge_model": config.judge_model,
                 "model_provider_routing": config.model_provider_routing,
+                "model_extra_body": config.model_extra_body,
             },
         )
 

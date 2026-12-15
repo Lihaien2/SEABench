@@ -315,9 +315,15 @@ def _summarize_messages(
                 max_tokens = int(config.get("max_completion_tokens", 0) or 0)
                 if max_tokens > 0:
                     request["max_tokens"] = max_tokens
+                extra_body = {}
                 provider_routing = config.get("provider_routing")
                 if isinstance(provider_routing, dict) and provider_routing:
-                    request["extra_body"] = {"provider": provider_routing}
+                    extra_body["provider"] = provider_routing
+                model_extra = config.get("extra_body")
+                if isinstance(model_extra, dict):
+                    extra_body.update(model_extra)
+                if extra_body:
+                    request["extra_body"] = extra_body
                 with client.chat.completions.create(**request) as stream:
                     for chunk_item in stream:
                         if not chunk_item.choices:

@@ -99,6 +99,17 @@ def initialize_validation_dispatcher(
     _LLM_CONFIG = dict(llm_config or {})
 
 
+def _request_extra_body(model: str, provider_routing: dict[str, Any] | None) -> dict[str, Any]:
+    extra_body: dict[str, Any] = {}
+    if isinstance(provider_routing, dict) and provider_routing:
+        extra_body["provider"] = dict(provider_routing)
+    raw_model_extra = _LLM_CONFIG.get("model_extra_body")
+    model_extra = raw_model_extra.get(model) if isinstance(raw_model_extra, dict) else None
+    if isinstance(model_extra, dict):
+        extra_body.update(model_extra)
+    return extra_body
+
+
 def _read_workspace_file(workspace_dir: Path, rel_path: str) -> tuple[bool, str]:
     path = (workspace_dir / rel_path).resolve()
     root = workspace_dir.resolve()
@@ -682,8 +693,9 @@ def _run_llm_validator(
                 "messages": [{"role": "user", "content": prompt + retry_suffix}],
                 "stream": False,
             }
-            if isinstance(provider_routing, dict) and provider_routing:
-                request["extra_body"] = {"provider": dict(provider_routing)}
+            extra_body = _request_extra_body(model, provider_routing)
+            if extra_body:
+                request["extra_body"] = extra_body
             response = client.chat.completions.create(**request)
             reply = _extract_response_text(response)
         except Exception as exc:
@@ -771,8 +783,9 @@ def _chat_request(
         request["stream_options"] = {"include_usage": True}
     else:
         request["stream"] = False
-    if isinstance(provider_routing, dict) and provider_routing:
-        request["extra_body"] = {"provider": dict(provider_routing)}
+    extra_body = _request_extra_body(model, provider_routing)
+    if extra_body:
+        request["extra_body"] = extra_body
 
     response = client.chat.completions.create(**request)
     if not tools:

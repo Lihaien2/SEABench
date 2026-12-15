@@ -1,0 +1,16 @@
+name: deepseek
+base_url: https://api.deepseek.com
+api_key_env: DEEPSEEK_API_KEY
+default_model: deepseek-flash
+model_extra_body:
+  deepseek-flash:
+    thinking:
+      type: disabled
+context_window_tokens: 131072
+compaction_trigger_ratio: 0.65
+compaction_keep_recent_messages: 3
+compaction_recent_messages_soft_ratio_cap: 0.40
+compaction_recent_messages_hard_ratio_cap: 0.30
+compaction_chunk_tokens: 6000
+compaction_summary_ratio_cap: 0.20
+request_token_reserve: 2048

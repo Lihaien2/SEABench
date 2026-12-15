@@ -132,6 +132,7 @@ class Session:
         return {
             "max_completion_tokens": self.config.model_max_completion_tokens.get(self.config.model, 0),
             "provider_routing": self.config.model_provider_routing.get(self.config.model, {}),
+            "extra_body": self.config.model_extra_body.get(self.config.model, {}),
             "context_window_tokens": self.config.context_window_tokens,
             "request_token_reserve": self.config.request_token_reserve,
             "compaction_chunk_tokens": self.config.compaction_chunk_tokens,
@@ -873,9 +874,13 @@ class Session:
         max_tokens = self.config.model_max_completion_tokens.get(self.config.model, 0)
         if max_tokens > 0:
             request["max_tokens"] = max_tokens
+        extra_body: dict[str, Any] = {}
         provider_routing = self.config.model_provider_routing.get(self.config.model)
         if provider_routing:
-            request["extra_body"] = {"provider": dict(provider_routing)}
+            extra_body["provider"] = dict(provider_routing)
+        extra_body.update(self.config.model_extra_body.get(self.config.model, {}))
+        if extra_body:
+            request["extra_body"] = extra_body
 
         with self.client.chat.completions.create(**request) as stream:
             for chunk in stream:

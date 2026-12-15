@@ -86,6 +86,8 @@ def apply_run_manifest(config: Config, manifest: RunManifest, providers_dir: Pat
         config.base_url = str(profile.get("base_url", config.base_url))
         config.api_key_env = str(profile.get("api_key_env", config.api_key_env))
         config.api_key_value = str(profile.get("api_key", config.api_key_value))
+        config.judge_base_url = str(profile.get("base_url", config.judge_base_url))
+        config.judge_api_key_env = str(profile.get("api_key_env", config.judge_api_key_env))
         config.model = str(profile.get("default_model", config.model))
         config.judge_model = str(profile.get("default_model", config.judge_model or config.model))
         raw_model_caps = profile.get("model_max_completion_tokens")
@@ -101,6 +103,13 @@ def apply_run_manifest(config: Config, manifest: RunManifest, providers_dir: Pat
                 str(model): dict(routing)
                 for model, routing in raw_model_routing.items()
                 if str(model).strip() and isinstance(routing, dict)
+            }
+        raw_model_extra = profile.get("model_extra_body")
+        if isinstance(raw_model_extra, dict):
+            config.model_extra_body = {
+                str(model): dict(extra)
+                for model, extra in raw_model_extra.items()
+                if str(model).strip() and isinstance(extra, dict)
             }
         if profile.get("context_window_tokens") is not None:
             config.context_window_tokens = int(profile["context_window_tokens"])
