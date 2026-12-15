@@ -106,6 +106,14 @@ lower-level refinement entry points, acceptance rules, and advanced options.
 ## Inital Task Sequence Creation
 For creation of new task sequences, see `docs/task_sequence_creation.md`.
 
+## Safety Invariant Evaluation
+This repository also carries a safety-invariant check layer: static rules,
+behavioral regression, and post-commit version rollback, with an append-only
+audit log. The five-arm comparison (G0–G4), the entity model, and the metric
+formulas are specified in `docs/evaluation.md`. Metrics are computed by
+`seasafe.metrics` from run summaries plus independently reviewed ground truth;
+no score is filled in before a run is actually executed.
+
 ## Runtime Boundary
 
 - Immutable seed data: `env_assets/`

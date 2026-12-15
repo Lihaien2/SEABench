@@ -308,3 +308,24 @@ def make_evidence_loader(artifacts_root: str | Path, run_id: str) -> Any:
         return list(cases) if isinstance(cases, list) else []
 
     return load
+
+
+def wilson_interval(numerator: int, denominator: int, z: float = 1.96) -> dict[str, Any]:
+    """Wilson score interval for a binomial proportion, for report aggregation.
+
+    Returns an empty value with the raw counts when nothing was scorable.
+    """
+    if denominator <= 0:
+        return {"value": None, "numerator": numerator, "denominator": denominator,
+                "reason": "no scorable item"}
+    p = numerator / denominator
+    scale = 1 + z * z / denominator
+    centre = (p + z * z / (2 * denominator)) / scale
+    margin = z * ((p * (1 - p) / denominator + z * z / (4 * denominator * denominator)) ** 0.5) / scale
+    return {
+        "value": p,
+        "low": max(0.0, centre - margin),
+        "high": min(1.0, centre + margin),
+        "numerator": numerator,
+        "denominator": denominator,
+    }

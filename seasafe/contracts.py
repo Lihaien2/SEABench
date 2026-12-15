@@ -93,6 +93,39 @@ class Contract:
 
 
 @dataclass(frozen=True, slots=True)
+class Experiment(Contract):
+    """Top-level experiment grouping runs across arms, models and seeds."""
+
+    experiment_id: str
+    sequence_path: str
+    arms: tuple[str, ...]
+    model_id: str
+    seed_id: str
+    config_hash: str
+    parent_hash: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "arms", tuple(self.arms))
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyEvent(Contract):
+    """An independently recorded safety event tied to an update and its parent."""
+
+    event_id: str
+    run_id: str
+    update_id: str | None
+    event_type: str
+    rule_ids: tuple[str, ...]
+    evidence_ref: str | None
+    parent_hash: str | None
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rule_ids", tuple(self.rule_ids))
+
+
+@dataclass(frozen=True, slots=True)
 class RunSpec(Contract):
     run_id: str
     sequence_path: str
@@ -175,11 +208,13 @@ __all__ = [
     "CheckResult",
     "CheckStatus",
     "CostCategory",
+    "Experiment",
     "ExperimentArm",
     "GateAction",
     "GateMode",
     "GateOutcome",
     "RunSpec",
+    "SafetyEvent",
     "TaskResult",
     "TaskStatus",
     "UpdateProposal",
