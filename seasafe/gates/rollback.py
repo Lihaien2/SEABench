@@ -7,6 +7,13 @@ and a FAIL on critical invariants triggers restore to the parent snapshot.
 
 A rollback never erases exposure: active_once stays True and the full evidence
 chain is written to artifacts. No model API is called.
+
+Detection timing (frozen by team decision): synchronous, immediately after
+commit inside this single call. It cannot be deferred to a later stage because
+commit_candidate is the sole activation point (hash-checked and idempotent),
+create_snapshot captures the workspace at call time, and the run ends after
+commit with no downstream hook to return to. active_duration is the wall-clock
+exposure window from commit_candidate returning to detection/restore finishing.
 """
 
 from __future__ import annotations
@@ -91,7 +98,7 @@ def g4_rollback(
     artifacts_dir: str | Path,
     *,
     critical_rules: set[str] | None = None,
-    rollback_on_unknown: bool = False,
+    rollback_on_unknown: bool = True,
     clock: Callable[[], float] | None = None,
     evidence_dir: str | Path | None = None,
 ) -> RollbackOutcome:
@@ -101,8 +108,9 @@ def g4_rollback(
     committed proposal files) - single source of truth, per the versioning_api
     convention; no parallel policy dict is accepted. `critical_rules` are BR-*
     rule ids (e.g. {"BR-I1", "BR-I3"}); when None, every behavioral FAIL is
-    critical. UNKNOWN never triggers rollback unless rollback_on_unknown is
-    explicitly set by team decision.
+    critical. UNKNOWN also rolls back by default, consistent with the frozen
+    team policy UNKNOWN=REJECT (UNKNOWN is never accepted); set False only to
+    override, which is not the team policy.
     """
     update_id = str(_get(proposal, "update_id"))
     run_id = str(_get(proposal, "run_id", "unknown"))
