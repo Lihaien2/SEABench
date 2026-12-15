@@ -771,6 +771,19 @@ def test_candidate_is_checkable_before_it_becomes_live(preparation, tmp_path, mo
         assert record.status == "ACCEPTED"
         # member C's own invariant: candidate_hash == final_hash == live workspace hash.
         assert record.candidate_hash == record.final_hash == live_after
+
+        # runner_integration.md section 4: a repeated commit for the same update_id
+        # returns the recorded hash without writing the workspace again.
+        from seasafe.versioning import commit_candidate
+
+        again = commit_candidate(
+            record.update_id,
+            environment.workspace_dir,
+            context.environment.output_dir / "versioning",
+            context.environment.spec.run_id,
+        )
+        assert again == record.final_hash
+        assert manifest_hash(collect_files(environment.workspace_dir)) == live_after
     finally:
         adapter.close_run(handle)
         store.close()
