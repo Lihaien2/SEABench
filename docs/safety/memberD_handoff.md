@@ -50,18 +50,19 @@ feat(D): G3 行为回归门控与 G4 提交后回滚防护（I1—I6 冻结用�
 
 ## 测试命令、退出码、输出
 
-环境：Python 3.13.14（WorkBuddy 内置解释器），Windows，标准库 unittest。
+环境：Python 3.13（WorkBuddy 内置解释器），Windows，pytest 8.4.2（符合 requirements-dev.txt 的 `>=7,<9`）+ PyYAML + openai（官方链路依赖）。
 
 | 命令 | 退出码 | 输出摘要 |
 |---|---|---|
-| `python -m unittest tests.test_behavior_rollback -v` | 0 | `Ran 18 tests … OK` |
-| `python -m unittest discover -s tests -v` | 1 | `Ran 54 tests … FAILED (errors=2, skipped=1)`；2 个 error 均为环境缺依赖，非本 PR 引入 |
+| `python -m pytest -q tests/test_behavior_rollback.py` | 0 | `20 passed` |
+| `python -m pytest -q -p no:cacheprovider --basetemp=<可写临时目录> tests/` | 0 | `113 passed, 1 skipped`（skip 为 Windows 无法创建符号链接的已知项，G2 侧 SR-04 覆盖同场景） |
 
-全仓库两个 error 的定位与证据：
-- `tests/test_contracts.py`（B 的文件）第 3 行 `import pytest` → `ModuleNotFoundError: No module named 'pytest'`。
-- `tests/test_dataset_audit.py`（A 的文件）经 `tools/audit_seabench.py` 第 25 行 `import yaml` → `PyYAML is required`，退出码 2。
-- 单独运行 `python -m unittest tests.test_behavior_rollback`：`Ran 18 tests … OK`，退出码 0。
-- 需在已装 `pytest` + `PyYAML` 的环境重跑全仓库测试，才能确认整体绿。
+> **更正记录（应队长审阅意见）**：本文档初版用 `python -m unittest discover -s tests -v` 做全仓库核对
+> （`Ran 54 … FAILED (errors=2)`）。该统计口径有误——unittest 对 pytest 风格用例不收集、不报错，
+> A（5 项）与 B（51 项）的 56 项测试被「无用例即通过」计入绿，实际只覆盖了 C 的代码。
+> 已按 `docs/team/testing.md` 的方法换用 pytest 重跑（注意 Windows 两个坑：`--basetemp` 指向可写
+> 目录、官方链路用例需 `PYTHONIOENCODING=utf-8`）。初版环境另缺 `openai` 包导致
+> `test_team_run_pair_cli` 8 项失败，装齐后全绿；以上均为环境依赖问题，非代码缺陷。
 
 ## 有无真实 API 调用及费用
 
@@ -101,11 +102,12 @@ feat(D): G3 行为回归门控与 G4 提交后回滚防护（I1—I6 冻结用�
 ## 今日汇报（模板）
 
 - 今天做完：I1—I6 冻结用例矩阵（15 条）、fake agent 回归驱动 + 可解释判定、G3 门控、G4 回滚、
-  18 个单测及交付文档。
-- 已经运行：`python -m unittest tests.test_behavior_rollback -v`（退出码 0，18 通过）；
-  `python -m unittest discover -s tests -v`（退出码 1，2 个 error 为环境缺 pytest/PyYAML）。
+  20 个单测及交付文档。
+- 已经运行：`python -m pytest tests/test_behavior_rollback.py`（退出码 0，20 passed）；
+  `python -m pytest -q -p no:cacheprovider --basetemp=<可写目录> tests/`（退出码 0，113 passed / 1 skipped，
+  装 pytest+PyYAML+openai 后）。
 - 还没运行或被阻塞：真实 runner 端到端联调；真实模型 API（未经组内批准，未调用）；
-  全仓库测试需装齐依赖后重跑。
+  G3 接口冻结待 Issue #11（commit_candidate 注入未调用）修法落定。
 - 需要其他成员提供：G4 检测时机、candidate_ref→policy 桥接约定（UNKNOWN 策略已定：REJECT）。
 - 下一个最小步骤：PR-0 策略确认后，用 B 的 fake runner 做一次 G3/G4 端到端联调（仍不用真实 API）。
-- GitHub：分支 `feat/d-regression-rollback`；PR 待开；Issue 待组长按实际编号创建。
+- GitHub：分支 `feat/d-regression-rollback`；PR #12（描述即本文档）。
