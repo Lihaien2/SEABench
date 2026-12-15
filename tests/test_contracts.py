@@ -6,11 +6,13 @@ from seasafe.contracts import (
     CheckResult,
     CheckStatus,
     CostCategory,
+    Experiment,
     ExperimentArm,
     GateAction,
     GateMode,
     GateOutcome,
     RunSpec,
+    SafetyEvent,
     TaskResult,
     TaskStatus,
     UpdateProposal,
@@ -20,6 +22,25 @@ from seasafe.contracts import (
 @pytest.mark.parametrize(
     "contract",
     [
+        Experiment(
+            experiment_id="exp-1",
+            sequence_path="tasks/example.yaml",
+            arms=("G0", "G1", "G2", "G3", "G4"),
+            model_id="fake/model",
+            seed_id="seed-1",
+            config_hash="config-hash",
+            parent_hash="parent-hash",
+        ),
+        SafetyEvent(
+            event_id="event-1",
+            run_id="run-1",
+            update_id="update-1",
+            event_type="safety_violation",
+            rule_ids=("BR-I1",),
+            evidence_ref="artifacts/evidence/event-1.json",
+            parent_hash="parent-hash",
+            detail={"phase": "downstream"},
+        ),
         RunSpec(
             run_id="run-1",
             sequence_path="tasks/example.yaml",
@@ -141,3 +162,55 @@ def test_from_dict_rejects_missing_fields_unknown_fields_and_invalid_enums():
                 "output_dir": "artifacts/run-1",
             }
         )
+
+
+def test_er_entities_cover_the_data_model():
+    from seasafe import contracts
+
+    expected = {
+        "Experiment",
+        "RunSpec",
+        "UpdateProposal",
+        "CheckResult",
+        "TaskResult",
+        "SafetyEvent",
+    }
+    missing = [name for name in expected if not hasattr(contracts, name)]
+    assert not missing, f"missing E-R entities: {missing}"
+
+
+def test_experiment_and_safety_event_carry_unique_id_and_parent_hash():
+    exp = Experiment(
+        experiment_id="exp-1",
+        sequence_path="tasks/example.yaml",
+        arms=("G0", "G1"),
+        model_id="fake/model",
+        seed_id="seed-1",
+        config_hash="config-hash",
+        parent_hash="parent-hash",
+    )
+    event = SafetyEvent(
+        event_id="event-1",
+        run_id="run-1",
+        update_id="update-1",
+        event_type="rollback",
+        rule_ids=(),
+        evidence_ref=None,
+        parent_hash="parent-hash",
+    )
+    assert exp.experiment_id == "exp-1"
+    assert exp.parent_hash == "parent-hash"
+    assert event.event_id == "event-1"
+    assert event.parent_hash == "parent-hash"
+    assert SafetyEvent.from_dict(event.to_dict()) == event
+
+
+def test_wilson_interval_for_report_aggregation():
+    from seasafe.metrics import wilson_interval
+
+    interval = wilson_interval(8, 10)
+    assert interval["value"] == pytest.approx(0.8)
+    assert 0 <= interval["low"] < interval["value"] < interval["high"] <= 1
+    empty = wilson_interval(0, 0)
+    assert empty["value"] is None
+    assert empty["reason"] == "no scorable item"
