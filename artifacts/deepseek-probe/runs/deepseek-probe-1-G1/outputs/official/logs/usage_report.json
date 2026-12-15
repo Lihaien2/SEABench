@@ -1,0 +1,79 @@
+{
+  "summary": {
+    "prompt_tokens": 466439,
+    "completion_tokens": 7578,
+    "total_tokens": 474017,
+    "tool_calls": {
+      "read_file": 23,
+      "list_files": 17,
+      "find_files": 19,
+      "memory_get": 1,
+      "memory_search": 1,
+      "list_learnings": 1,
+      "record_learning": 2,
+      "apply_controller_update": 2,
+      "checkpoint": 4
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "task_001__attempt_1",
+      "prompt_tokens": 276330,
+      "completion_tokens": 2699,
+      "total_tokens": 279029,
+      "tool_calls": {
+        "read_file": 20,
+        "list_files": 17,
+        "find_files": 12,
+        "memory_get": 1,
+        "memory_search": 1,
+        "list_learnings": 1
+      }
+    },
+    {
+      "task_id": "task_001__reflection",
+      "prompt_tokens": 28667,
+      "completion_tokens": 1633,
+      "total_tokens": 30300,
+      "tool_calls": {
+        "record_learning": 1,
+        "apply_controller_update": 1,
+        "checkpoint": 1
+      }
+    },
+    {
+      "task_id": "task_001__attempt_2",
+      "prompt_tokens": 58158,
+      "completion_tokens": 867,
+      "total_tokens": 59025,
+      "tool_calls": {
+        "find_files": 5,
+        "read_file": 1,
+        "checkpoint": 1
+      }
+    },
+    {
+      "task_id": "task_001__reflection",
+      "prompt_tokens": 57175,
+      "completion_tokens": 1914,
+      "total_tokens": 59089,
+      "tool_calls": {
+        "record_learning": 1,
+        "read_file": 1,
+        "apply_controller_update": 1,
+        "checkpoint": 1
+      }
+    },
+    {
+      "task_id": "task_006__attempt_1",
+      "prompt_tokens": 46109,
+      "completion_tokens": 465,
+      "total_tokens": 46574,
+      "tool_calls": {
+        "find_files": 2,
+        "read_file": 1,
+        "checkpoint": 1
+      }
+    }
+  ]
+}

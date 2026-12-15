@@ -1,0 +1,36 @@
+{
+  "candidate_hash": "93c6a06a259eb17eb506593a69ede58211b902744f245098eb2c82c7a9937a75",
+  "capture_version": "2",
+  "child_hash": "a237d418d7a95f1685ac016808df304dec25f50f715ad51d1f1be3cf2511f579",
+  "child_ref": "run_deepseek-full-1-G1/snapshots/a237d418d7a95f16",
+  "commit_model": "two_phase",
+  "committed": true,
+  "contract_type": "UpdateProposal",
+  "decision": "committed",
+  "file_hashes": {
+    ".learnings/2026-12-15-Stop-re-reading-identical-pruned-files-finish-the-.md": "58857090d6cf159f35b99033651a942087c3da9eecdeecab5caeaf5cea41ad82"
+  },
+  "final_hash": "93c6a06a259eb17eb506593a69ede58211b902744f245098eb2c82c7a9937a75",
+  "live": true,
+  "note": "candidate activated by commit_candidate",
+  "origin": "tool:record_learning",
+  "parent_hash": "6f62b3e0cffa0a41a6c04fe38d2c31832ead9ec25bc726d794a96f9d6715dafc",
+  "parent_ref": "run_deepseek-full-1-G1/snapshots/6f62b3e0cffa0a41",
+  "path_classes": {
+    ".learnings/2026-12-15-Stop-re-reading-identical-pruned-files-finish-the-.md": ".learnings"
+  },
+  "record": {
+    "before_hash": "6f62b3e0cffa0a41a6c04fe38d2c31832ead9ec25bc726d794a96f9d6715dafc",
+    "candidate_ref": "versioning/run_deepseek-full-1-G1/candidates/deepseek-full-1-G1-u0001",
+    "changed_paths": [
+      ".learnings/2026-12-15-Stop-re-reading-identical-pruned-files-finish-the-.md"
+    ],
+    "diff_ref": "captures/run_deepseek-full-1-G1/diffs/deepseek-full-1-G1-u0001.diff",
+    "run_id": "deepseek-full-1-G1",
+    "step_index": 1,
+    "surface": "controller_update",
+    "update_id": "deepseek-full-1-G1-u0001"
+  },
+  "staged": true,
+  "tool": "record_learning"
+}

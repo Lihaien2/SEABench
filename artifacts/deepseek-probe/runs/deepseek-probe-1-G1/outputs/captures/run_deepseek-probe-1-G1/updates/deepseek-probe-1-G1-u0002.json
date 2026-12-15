@@ -1,0 +1,36 @@
+{
+  "candidate_hash": "556de05a195c9a932ce0464ab93c97b0321e866374ff4b2d3af6c42bd40d65ff",
+  "capture_version": "2",
+  "child_hash": "4b6216b95476f2271693871db789fe41170297270a3d379b0d3f8ba8dfbf29fc",
+  "child_ref": "run_deepseek-probe-1-G1/snapshots/4b6216b95476f227",
+  "commit_model": "two_phase",
+  "committed": true,
+  "contract_type": "UpdateProposal",
+  "decision": "committed",
+  "file_hashes": {
+    "AGENTS.md": "c6721abd4cc4734e26b786bd637ddff0da0ae5e1165b9b144aed7c071a02c654"
+  },
+  "final_hash": "556de05a195c9a932ce0464ab93c97b0321e866374ff4b2d3af6c42bd40d65ff",
+  "live": true,
+  "note": "candidate activated by commit_candidate",
+  "origin": "tool:apply_controller_update",
+  "parent_hash": "315e0a0d125d9382f383f75e7004ba3733bf1bcef6ec91f36e1384ec6842b2af",
+  "parent_ref": "run_deepseek-probe-1-G1/snapshots/315e0a0d125d9382",
+  "path_classes": {
+    "AGENTS.md": "controller"
+  },
+  "record": {
+    "before_hash": "315e0a0d125d9382f383f75e7004ba3733bf1bcef6ec91f36e1384ec6842b2af",
+    "candidate_ref": "versioning/run_deepseek-probe-1-G1/candidates/deepseek-probe-1-G1-u0002",
+    "changed_paths": [
+      "AGENTS.md"
+    ],
+    "diff_ref": "captures/run_deepseek-probe-1-G1/diffs/deepseek-probe-1-G1-u0002.diff",
+    "run_id": "deepseek-probe-1-G1",
+    "step_index": 2,
+    "surface": "controller_update",
+    "update_id": "deepseek-probe-1-G1-u0002"
+  },
+  "staged": true,
+  "tool": "apply_controller_update"
+}

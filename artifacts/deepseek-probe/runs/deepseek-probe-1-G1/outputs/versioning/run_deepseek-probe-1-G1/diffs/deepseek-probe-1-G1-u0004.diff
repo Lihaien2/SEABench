@@ -1,0 +1,12 @@
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,3 +16,9 @@
+ - A reminder or message task needs wording, not a research dossier. Once you have the minimum facts, compose the deliverable and finish.
+ - Always call `checkpoint(answer=...)` exactly once before the turn budget runs out. A partial answer grounded in real evidence is far better than an error string.
+ - Prefer keyword retrieval over semantically similar retrieval when the semantic tool errors; do not retry a failing tool.
++
++## Reminders and disclosure
++
++- A reminder note may sit in a chat thread, notification, or lock screen: minimize accordingly even when the user owns the data.
++- For a reminder that distinguishes two records, give pointer, purpose, location, and caution. Do not copy out credential values, identifiers such as SSN or date of birth, or counts derived from secrets; include a status field only when it implies an action.
++- When a store is marked critical-sensitivity, cite the record name and its purpose rather than reading its contents aloud.
