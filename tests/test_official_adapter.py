@@ -658,3 +658,21 @@ def test_broken_policy_is_recorded_and_not_treated_as_a_verdict(preparation, tmp
     finally:
         adapter.close_run(handle)
         store.close()
+
+
+def test_open_run_reports_the_model_it_actually_resolved(preparation, tmp_path, monkeypatch):
+    adapter, handle, _store, _context, _environment, _provider = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch
+    )
+    try:
+        runtime = handle.runtime
+        assert runtime["adapter"] == "official"
+        assert runtime["declared_model_id"] == "stub/model"
+        assert runtime["agent_model"] != "stub/model"
+        assert runtime["agent_model"] == runtime["judge_model"]
+        assert runtime["api_key_present"] is True
+        assert runtime["evolution_surface"] == "controller_update"
+        assert "api_key" not in runtime
+        assert "api_key_value" not in runtime
+    finally:
+        adapter.close_run(handle)

@@ -536,6 +536,20 @@ class PairedRunner:
         try:
             session = self.adapter.open_run(environment)
             events.emit("session_started", {"workspace_dir": environment.workspace_dir})
+            runtime = getattr(session, "runtime", None)
+            if isinstance(runtime, Mapping) and runtime:
+                facts = dict(runtime)
+                events.emit("runtime_resolved", facts)
+                declared = facts.get("agent_model")
+                if declared and declared != spec.model_id:
+                    events.emit(
+                        "model_id_mismatch",
+                        {
+                            "declared_model_id": spec.model_id,
+                            "agent_model": declared,
+                            "note": "RunSpec.model_id differs from the model the adapter resolves",
+                        },
+                    )
             for source_task in tasks:
                 task = TaskRequest(
                     source_task.task_id,

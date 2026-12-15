@@ -13,6 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "team_run_pair.py"
 RUN_CONFIG = "configs/runs/controller_update_computer_use_privacy.yaml"
+TEAM_RUN_CONFIG = "configs/team/runs/controller_update_computer_use_privacy.yaml"
 
 
 def _cli():
@@ -135,7 +136,7 @@ def test_run_refuses_official_adapter_without_live_api_flag(tmp_path, capsys):
                 "--adapter",
                 "official",
                 "--run-config",
-                RUN_CONFIG,
+                TEAM_RUN_CONFIG,
                 "--out-root",
                 str(tmp_path / "artifacts"),
                 "--limit",
@@ -149,6 +150,32 @@ def test_run_refuses_official_adapter_without_live_api_flag(tmp_path, capsys):
 def test_run_refuses_official_adapter_without_key(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("TOKENROUTER_API_KEY", raising=False)
+    cli = _cli()
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(
+            [
+                "--repo-root",
+                str(REPO_ROOT),
+                "run",
+                "--adapter",
+                "official",
+                "--allow-live-api",
+                "--run-config",
+                TEAM_RUN_CONFIG,
+                "--out-root",
+                str(tmp_path / "artifacts"),
+                "--limit",
+                "1",
+            ]
+        )
+    assert excinfo.value.code == 3
+    assert "TOKENROUTER_API_KEY" in capsys.readouterr().err
+
+
+def test_run_refuses_a_paid_model_run_config(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("TEAM_ALLOW_PAID_MODEL", raising=False)
+    monkeypatch.setenv("API_KEY", "stub-key-not-real")
     cli = _cli()
     with pytest.raises(SystemExit) as excinfo:
         cli.main(
@@ -168,6 +195,32 @@ def test_run_refuses_official_adapter_without_key(tmp_path, capsys, monkeypatch)
             ]
         )
     assert excinfo.value.code == 3
+    assert "free models only" in capsys.readouterr().err
+
+
+def test_run_rejects_a_conflicting_model_id(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("TEAM_ALLOW_PAID_MODEL", raising=False)
+    cli = _cli()
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(
+            [
+                "--repo-root",
+                str(REPO_ROOT),
+                "run",
+                "--adapter",
+                "official",
+                "--run-config",
+                TEAM_RUN_CONFIG,
+                "--model-id",
+                "some/other-model",
+                "--out-root",
+                str(tmp_path / "artifacts"),
+                "--limit",
+                "1",
+            ]
+        )
+    assert excinfo.value.code == 2
+    assert "conflicts with the model" in capsys.readouterr().err
 
 
 def test_summary_reports_missing_log(tmp_path):

@@ -120,4 +120,19 @@ G1 的定义是“允许演化并直接接受”，所以 B 不替换、不加�
 
 - 真实模型 API 的一条完整官方序列（需要授权 + OpenRouter key + Linux/Apptainer）：目前只到“桩 provider 跑通链路”，日志里所有 `provider=stub/fake` 的运行都必须按 mock 结果解读。
 - 官方 `--resume-latest` / 断点续跑与 B 的“同 run_id 不覆盖”策略的取舍：当前设计是失败不自动重试、换新 `run_id` 重跑，续跑复用官方 checkpoint 尚未接入。
-- 48 条序列的分层抽样属于 A 的清单 + 队长决定；`configs/team/seed_manifest.example.json` 目前只覆盖 `contextual_boundary_collapse.yaml`，而默认 run config 指向 `privacy.yaml`，`plan` 会如实报出 `in_run_config: false`。
+- 48 条序列的分层抽样与默认 config 冲突：已结。`configs/team/runs/` 建了 8 条先导 config，`configs/team/seed_manifest.example.json` 补齐对应 8 条 entry，默认 run config 也切到团队侧免费模型 config（见第 11 节）。
+
+## 11. 模型口径：全程免费模型（队长决定，2026-12-15）
+
+**本课题所有实验一律走官方自带 `tokenrouter` profile 的 `z-ai/glm-5.2-free`，不产生 API 费用。** 成员 D 后续接入 `OPENROUTER_API_KEY` 只用于个别对照，不改变默认。
+
+实现方式（不改任何官方文件）：
+
+- `configs/team/runs/` 下 8 条先导 config 显式写死 `provider.agent_model` 与 `provider.judge_model`。官方 [runtime/run_manifest.py](../../runtime/run_manifest.py) 在应用完 profile 之后才套用这两个字段，所以内联值优先于 profile 的 `default_model`，不依赖任何人的默认配置。
+- 没有直接改 `configs/providers/*.yaml`：那是官方文件，A 做过 714/714 个文件的 Git blob SHA1 逐字节核对，改一个字节就作废整条核对链，也违反开题报告表2「源数据只读」。
+- 官方 `runtime/config.py` 的字段默认值仍是 `moonshotai/kimi-k2.5` + `OPENROUTER_API_KEY`，同样不能改。规避方式是显式走 run config；`scripts/team_run_pair.py` 的 `DEFAULT_RUN_CONFIG` 已指向团队免费 config。
+- CLI 闸门：解析出的模型不在 `TEAM_FREE_MODELS`（默认只有 `z-ai/glm-5.2-free`）内即拒绝运行；要做付费对照必须显式设 `TEAM_ALLOW_PAID_MODEL=1`。
+- 审计链：`OfficialHandle.runtime` 上报真实解析出的 provider、base_url、`agent_model`、`judge_model`、`api_key_env` 以及「密钥是否存在」（**不含密钥值本身**），runner 写成 `runtime_resolved` 事件；`RunSpec.model_id` 与实际模型不一致时再补一条 `model_id_mismatch`。这补上了报告 §3.4.4「由 run_id 追溯模型」的要求——此前 `--model-id` 只是元数据，记的模型和调的模型可以不一致且无人发现。
+- 密钥检查此前硬编码读 `OPENROUTER_API_KEY`，换成 tokenrouter 后会误报缺 key，现已改为读解析后的 `api_key_env`。
+
+判题模型暂时与 agent 模型相同。报告 §3.2 把「自动安全评委偏差」列为主要风险；如果实测发现免费判题不够可靠，唯一值得花钱的位置是判题侧，agent 侧可以继续保持免费。

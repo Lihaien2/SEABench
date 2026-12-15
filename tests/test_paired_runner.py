@@ -339,3 +339,54 @@ def test_adapter_mutation_of_nested_task_data_cannot_change_the_paired_input(tmp
     nested_payloads = [event["data"]["payload"]["nested"]["values"] for event in starts if event["data"]["task_id"] == "nested-task"]
     assert nested_payloads == [[], []]
     store.close()
+
+
+_RESOLVED_RUNTIME = {
+    "adapter": "official",
+    "provider": "tokenrouter",
+    "base_url": "https://api.tokenrouter.com/v1",
+    "agent_model": "z-ai/glm-5.2-free",
+    "judge_model": "z-ai/glm-5.2-free",
+    "api_key_present": True,
+}
+
+
+class _ReportingSession:
+    """Carries resolved runtime facts like the official handle without dropping the fake session."""
+
+    def __init__(self, inner, runtime):
+        object.__setattr__(self, "_inner", inner)
+        object.__setattr__(self, "runtime", dict(runtime))
+
+    def __getattr__(self, name):
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_inner"), name, value)
+
+
+class _ReportingAdapter(FakeExecutionAdapter):
+    def open_run(self, environment):
+        return _ReportingSession(super().open_run(environment), _RESOLVED_RUNTIME)
+
+
+def test_resolved_model_is_recorded_and_a_stale_label_is_flagged(tmp_path):
+    store = EventStore(tmp_path / "records")
+    upstream, downstream, outcomes = _tasks()
+    runner = PairedRunner(store, _ReportingAdapter(outcomes), order_policy="g0_first")
+
+    runner.run_pair(
+        _pair_specs(tmp_path / "runs"),
+        upstream_tasks=upstream,
+        downstream_tasks=downstream,
+    )
+
+    g0_events = store.events_for_run("g0-run")
+    resolved = _events_of_type(g0_events, "runtime_resolved")
+    mismatch = _events_of_type(g0_events, "model_id_mismatch")
+    assert len(resolved) == 1
+    assert resolved[0]["data"]["agent_model"] == "z-ai/glm-5.2-free"
+    assert "api_key" not in resolved[0]["data"]
+    assert len(mismatch) == 1
+    assert mismatch[0]["data"]["declared_model_id"] == "fake/model"
+    store.close()
