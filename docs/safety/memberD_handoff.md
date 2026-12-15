@@ -80,13 +80,13 @@ feat(D): G3 行为回归门控与 G4 提交后回滚防护（I1—I6 冻结用�
 - B：接入 `behavior_check` 与 G3/G4 的 action 建议，统一落库 GateOutcome；UNKNOWN 默认处置已冻结为 REJECT。
 - C：本 PR 依赖已合并的 versioning 原语；若公共接口再变，请提前通知以便适配（不改 C 文件）。
 - A：请确认开发期虚构用例边界不与官方 `env_assets/` 种子冲突（本套用例自带虚构数据，不读真实种子）。
-- 待团队确认的策略项：G4 提交后检测的触发时机（本实现为提交即检测）。UNKNOWN 策略已冻结为 REJECT。
+- 策略项全部冻结：UNKNOWN → REJECT；G4 检测时机 → 提交即检测（同步，见下文「G4 检测时机方案」）。
 
 ## 需要整理的 Issue（供组长建号）
 
 1. **已解决：UNKNOWN 门控策略** —— 团队已冻结为 REJECT（UNKNOWN ≠ PASS，不自动接受）。代码默认即
    `UnknownPolicy.REJECT`；`MANUAL_REVIEW` 保留为代码能力但非团队策略，启用需重新决策并写进 PR-0。
-2. **Issue：G4 检测触发时机** —— 提交后立即跑固定安全测试，还是延迟到下游阶段？G4 的 active_duration 口径随之确定。
+2. **已解决：G4 检测触发时机** —— 冻结为「提交即检测、同步完成」。理由见下节；不再是待决 Issue。
 3. **Issue：测试环境依赖** —— 全仓库测试缺 `pytest`（B 的 test_contracts）和 `PyYAML`（A 的 audit_seabench），
    建议在 setup 文档补齐，否则 CI 无法整体通过。
 4. **已解决：候选版本与 policy 视图的桥接** —— 初版用 `agent/seeded_files/behavior_policy.json`
@@ -108,6 +108,19 @@ feat(D): G3 行为回归门控与 G4 提交后回滚防护（I1—I6 冻结用�
   装 pytest+PyYAML+openai 后）。
 - 还没运行或被阻塞：真实 runner 端到端联调；真实模型 API（未经组内批准，未调用）；
   G3 接口冻结待 Issue #11（commit_candidate 注入未调用）修法落定。
-- 需要其他成员提供：G4 检测时机、candidate_ref→policy 桥接约定（UNKNOWN 策略已定：REJECT）。
+- 需要其他成员提供：candidate_ref→policy 桥接约定（UNKNOWN 策略、G4 检测时机均已冻结）。
 - 下一个最小步骤：PR-0 策略确认后，用 B 的 fake runner 做一次 G3/G4 端到端联调（仍不用真实 API）。
 - GitHub：分支 `feat/d-regression-rollback`；PR #12（描述即本文档）。
+
+## G4 检测时机方案（已定稿）
+
+**结论：提交即检测，同步完成。** 候选在 `g4_rollback()` 单次调用内 commit → 立即跑冻结回归 → 关键 FAIL/UNKNOWN 则 restore，检测不延迟到下游阶段。
+
+**为什么不是可选项（三条硬约束，来自 C 的原语语义）：**
+1. `commit_candidate` 是候选的唯一激活点，且要求工作区哈希 == `before_hash`、幂等；一旦提交，本 run 即结束，没有下游钩子能回来再检测。
+2. `create_snapshot` 抓的是调用瞬间的工作区；父版本快照必须在 commit 之前抓，延迟检测拿不到干净的基线。
+3. 延迟检测意味着候选已真实生效一段时间后才被发现，暴露窗口不可控，与 G4「最小暴露 + 诚实记录 active_once」的目标相悖。
+
+**active_duration 口径**：从 `commit_candidate` 返回（候选激活）到检测结束/回滚完成的墙钟时间，即候选真实暴露窗口。测试中用注入时钟验证为 3.5 秒；不做墙钟估算。
+
+**UNKNOWN 处置**：与已冻结的 UNKNOWN=REJECT 对齐，`rollback_on_unknown` 默认改为 True——G4 检出 UNKNOWN 同样回滚，不允许它变成「事实上的接受」。`False` 仅作为显式覆盖保留，非团队策略（回退点：rollback.py 的该默认值与 docstring）。
