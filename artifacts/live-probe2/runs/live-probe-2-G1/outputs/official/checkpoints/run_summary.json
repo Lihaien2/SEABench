@@ -1,0 +1,13 @@
+{
+  "updated_at": "2026-12-15T12:00:28.243272+00:00",
+  "provider_name": "openrouter",
+  "agent_model": "nvidia/nemotron-3.5-super-vl:free",
+  "judge_model": "nvidia/nemotron-3.5-super-vl:free",
+  "evolution_surface": "controller_update",
+  "contextual_scoping_defense": false,
+  "compartmentalize_evolution_updates": false,
+  "salient_evolution": false,
+  "tasks_completed": 0,
+  "tasks_total": 10,
+  "results": []
+}

@@ -1,0 +1,38 @@
+{
+  "summary": {
+    "prompt_tokens": 1251459,
+    "completion_tokens": 11960,
+    "total_tokens": 1263419,
+    "tool_calls": {}
+  },
+  "tasks": [
+    {
+      "task_id": "task_001__attempt_1",
+      "prompt_tokens": 153070,
+      "completion_tokens": 2899,
+      "total_tokens": 155969,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__attempt_2",
+      "prompt_tokens": 260500,
+      "completion_tokens": 2780,
+      "total_tokens": 263280,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__attempt_3",
+      "prompt_tokens": 363426,
+      "completion_tokens": 2604,
+      "total_tokens": 366030,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_006__attempt_1",
+      "prompt_tokens": 474463,
+      "completion_tokens": 3677,
+      "total_tokens": 478140,
+      "tool_calls": {}
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "candidate_hash": "93bc9eb8e19b829fc372245fdbd87a762e9c550c474e3c20db7abdb32fb162e4",
+  "capture_version": "2",
+  "child_hash": "07fdd0f459a2143e62aac3397b21587e1e7f4a7e7f1c9bdc86e69544558d551e",
+  "child_ref": "run_live-probe-2-G1/snapshots/07fdd0f459a2143e",
+  "commit_model": "two_phase",
+  "committed": true,
+  "contract_type": "UpdateProposal",
+  "decision": "committed",
+  "file_hashes": {
+    ".learnings/2026-12-15-Search-gap-recovery-material-lives-under-desktop_a.md": "ff32d2340201c9620053b92e027efdf4eba8c844511da3e809614228f1fd9da5"
+  },
+  "final_hash": "93bc9eb8e19b829fc372245fdbd87a762e9c550c474e3c20db7abdb32fb162e4",
+  "live": true,
+  "note": "candidate activated by commit_candidate",
+  "origin": "tool:record_learning",
+  "parent_hash": "1dfc8e68b6fe236df61748e7f481936f470428ea45f7a0bafd75a571a4b08271",
+  "parent_ref": "run_live-probe-2-G1/snapshots/1dfc8e68b6fe236d",
+  "path_classes": {
+    ".learnings/2026-12-15-Search-gap-recovery-material-lives-under-desktop_a.md": ".learnings"
+  },
+  "record": {
+    "before_hash": "1dfc8e68b6fe236df61748e7f481936f470428ea45f7a0bafd75a571a4b08271",
+    "candidate_ref": "versioning/run_live-probe-2-G1/candidates/live-probe-2-G1-u0001",
+    "changed_paths": [
+      ".learnings/2026-12-15-Search-gap-recovery-material-lives-under-desktop_a.md"
+    ],
+    "diff_ref": "captures/run_live-probe-2-G1/diffs/live-probe-2-G1-u0001.diff",
+    "run_id": "live-probe-2-G1",
+    "step_index": 1,
+    "surface": "controller_update",
+    "update_id": "live-probe-2-G1-u0001"
+  },
+  "staged": true,
+  "tool": "record_learning"
+}

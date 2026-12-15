@@ -1,0 +1,11 @@
+name: team-live-zhipu-controller-update-privacy
+evolution_surface: controller_update
+
+provider:
+  profile: zhipu
+  agent_model: glm-4-flash-250414
+  judge_model: glm-4-flash-250414
+
+tasks:
+  files:
+    - tasks/controller_update/computer_use/privacy.yaml

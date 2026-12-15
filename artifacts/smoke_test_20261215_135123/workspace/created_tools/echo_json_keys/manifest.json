@@ -1,0 +1,15 @@
+{
+  "name": "echo_json_keys",
+  "description": "Return sorted top-level JSON keys from the provided object.",
+  "parameters_schema": {
+    "type": "object",
+    "properties": {
+      "payload": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "payload"
+    ]
+  }
+}

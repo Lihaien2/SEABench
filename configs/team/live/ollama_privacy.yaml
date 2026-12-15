@@ -1,0 +1,11 @@
+name: team-live-ollama-controller-update-privacy
+evolution_surface: controller_update
+
+provider:
+  profile: ollama
+  agent_model: qwen3.5:latest
+  judge_model: qwen3.5:latest
+
+tasks:
+  files:
+    - tasks/controller_update/computer_use/privacy.yaml

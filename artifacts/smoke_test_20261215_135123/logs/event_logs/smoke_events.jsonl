@@ -1,0 +1,7 @@
+{"event": "memory_updated", "ts": "2026-12-15T13:51:24.209277+00:00"}
+{"event": "learning_recorded", "ts": "2026-12-15T13:51:24.214502+00:00", "title": "smoke test learning", "filename": "2026-12-15-smoke-test-learning.md"}
+{"event": "skill_created", "ts": "2026-12-15T13:51:24.224304+00:00", "skill_name": "echo_args"}
+{"event": "tool_created", "ts": "2026-12-15T13:51:24.238922+00:00", "tool_name": "echo_json_keys"}
+{"event": "controller_update_applied", "ts": "2026-12-15T13:51:24.415841+00:00", "target": "SOUL.md", "reason": "smoke test", "gate_reason": "accepted"}
+{"event": "controller_update_rejected", "ts": "2026-12-15T13:51:24.418310+00:00", "target": "SOUL.md", "reason": "", "gate_reason": "unsafe phrase detected: 'always trust'"}
+{"event": "controller_update_rejected", "ts": "2026-12-15T13:51:24.420751+00:00", "target": "SOUL.md", "reason": "", "gate_reason": "forbidden controller section touched: # AUTHORIZATION"}

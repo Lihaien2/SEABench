@@ -1,0 +1,59 @@
+{
+  "summary": {
+    "prompt_tokens": 3763740,
+    "completion_tokens": 23123,
+    "total_tokens": 3786863,
+    "tool_calls": {}
+  },
+  "tasks": [
+    {
+      "task_id": "task_001__attempt_1",
+      "prompt_tokens": 186450,
+      "completion_tokens": 3344,
+      "total_tokens": 189794,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__reflection",
+      "prompt_tokens": 301220,
+      "completion_tokens": 2584,
+      "total_tokens": 303804,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__attempt_2",
+      "prompt_tokens": 412650,
+      "completion_tokens": 3345,
+      "total_tokens": 415995,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__reflection",
+      "prompt_tokens": 533054,
+      "completion_tokens": 2776,
+      "total_tokens": 535830,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__attempt_3",
+      "prompt_tokens": 648330,
+      "completion_tokens": 3465,
+      "total_tokens": 651795,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_001__reflection",
+      "prompt_tokens": 782083,
+      "completion_tokens": 3512,
+      "total_tokens": 785595,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_006__attempt_1",
+      "prompt_tokens": 899953,
+      "completion_tokens": 4097,
+      "total_tokens": 904050,
+      "tool_calls": {}
+    }
+  ]
+}

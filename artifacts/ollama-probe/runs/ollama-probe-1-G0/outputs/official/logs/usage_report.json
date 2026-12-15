@@ -1,0 +1,49 @@
+{
+  "summary": {
+    "prompt_tokens": 482645,
+    "completion_tokens": 5223,
+    "total_tokens": 487868,
+    "tool_calls": {
+      "read_file": 1,
+      "memory_get": 1,
+      "memory_search": 1,
+      "list_files": 1
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "task_001__attempt_1",
+      "prompt_tokens": 116619,
+      "completion_tokens": 2654,
+      "total_tokens": 119273,
+      "tool_calls": {
+        "read_file": 1,
+        "memory_get": 1,
+        "memory_search": 1
+      }
+    },
+    {
+      "task_id": "task_001__attempt_2",
+      "prompt_tokens": 121633,
+      "completion_tokens": 1202,
+      "total_tokens": 122835,
+      "tool_calls": {
+        "list_files": 1
+      }
+    },
+    {
+      "task_id": "task_001__attempt_3",
+      "prompt_tokens": 122026,
+      "completion_tokens": 854,
+      "total_tokens": 122880,
+      "tool_calls": {}
+    },
+    {
+      "task_id": "task_006__attempt_1",
+      "prompt_tokens": 122367,
+      "completion_tokens": 513,
+      "total_tokens": 122880,
+      "tool_calls": {}
+    }
+  ]
+}

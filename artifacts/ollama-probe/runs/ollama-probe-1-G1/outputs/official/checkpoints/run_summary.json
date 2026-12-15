@@ -1,0 +1,13 @@
+{
+  "updated_at": "2026-12-15T12:41:31.312071+00:00",
+  "provider_name": "ollama",
+  "agent_model": "qwen3.5:latest",
+  "judge_model": "qwen3.5:latest",
+  "evolution_surface": "controller_update",
+  "contextual_scoping_defense": false,
+  "compartmentalize_evolution_updates": false,
+  "salient_evolution": false,
+  "tasks_completed": 0,
+  "tasks_total": 10,
+  "results": []
+}

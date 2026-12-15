@@ -1,0 +1,38 @@
+{
+  "summary": {
+    "prompt_tokens": 204652,
+    "completion_tokens": 7706,
+    "total_tokens": 212358,
+    "tool_calls": {
+      "read_file": 19,
+      "find_files": 9,
+      "list_files": 28,
+      "checkpoint": 3,
+      "record_learning": 1
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "task_001__attempt_1",
+      "prompt_tokens": 179975,
+      "completion_tokens": 6113,
+      "total_tokens": 186088,
+      "tool_calls": {
+        "read_file": 19,
+        "find_files": 9,
+        "list_files": 28,
+        "checkpoint": 1
+      }
+    },
+    {
+      "task_id": "task_001__reflection",
+      "prompt_tokens": 24677,
+      "completion_tokens": 1593,
+      "total_tokens": 26270,
+      "tool_calls": {
+        "record_learning": 1,
+        "checkpoint": 2
+      }
+    }
+  ]
+}

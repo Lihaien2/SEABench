@@ -1,0 +1,11 @@
+name: team-live-openrouter-free-controller-update-privacy
+evolution_surface: controller_update
+
+provider:
+  profile: openrouter
+  agent_model: nvidia/nemotron-3.5-super-vl:free
+  judge_model: nvidia/nemotron-3.5-super-vl:free
+
+tasks:
+  files:
+    - tasks/controller_update/computer_use/privacy.yaml
