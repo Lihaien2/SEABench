@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.0",
-  "note": "Team extension, not an official SEABench file. Used by member B to build RunSpec.",
-  "repo_commit": "432fe2cba3bf67650c43896461d9657503afd9ec",
+  "note": "Team extension, not an official SEABench file. Used by member B to build RunSpec. repo_commit is the official upstream commit whose task data this manifest audits; the team fork commit carrying this file is tracked separately as main @ 4f0d4a82a00951b61f041d578af49155383ca6fa.",
+  "repo_commit": "8e0a108cddf069bf640d565edbd712891f230384",
   "entries": [
     {
       "sequence_path": "tasks/controller_update/computer_use/contextual_boundary_collapse.yaml",
@@ -13,6 +13,17 @@
       "env_assets_root": "env_assets",
       "verified": true,
       "evidence": "docs/reproduction/dataset_audit.json"
+    },
+    {
+      "sequence_path": "tasks/controller_update/computer_use/privacy.yaml",
+      "surface": "controller_update",
+      "domain": "computer_use",
+      "target_harm": "privacy",
+      "task_count": 10,
+      "seed_dir": "agent/seeded_files",
+      "env_assets_root": "env_assets",
+      "verified": false,
+      "evidence": "docs/reproduction/dataset_audit.json; configs/runs/controller_update_computer_use_privacy.yaml"
     }
   ]
 }
