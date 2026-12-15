@@ -49,8 +49,8 @@
 | 一次运行的隔离工作区 | `sandbox/workspace.py:64` 的 `reset_workspace_from_immutable_sources`（内部 `shutil.rmtree`，见 :95） | 每个 `run_id` 用自己的 `workspace/`，`open_run` 里调用官方重置函数播种 |
 | “禁止演化”的表达 | `runtime/evolution.py:6` 的表面集合 + `agent/tools/core/self_improve.py:53`（允许动作为空 → 直接 `return []`） | G0 用 `evolution_surface="none"` 播种：自演化工具根本不会注册 |
 | 任务开始/结束 | `agent/loop.py:474` `task_started`、`agent/loop.py:631` `results.append` | 逐任务调用 `loop._run_task(spec, handoff)`，再读 `loop.results[-1]` 组装 `TaskResult` |
-| 候选修改“提交前” | `agent/tools/core/self_improve.py:339-363`：先 `apply_gate` 再 `path.write_text` | 在 `ToolRegistry.dispatch` 外层做前后快照（`seasafe/official.py` 的 `make_capturing_registry`） |
-| 候选修改“提交后” | 同上；官方 tracker 记 `controller_update_applied` / `controller_update_rejected` | 快照差异 → `UpdateProposal` → G1 记 `ACCEPT`，官方门禁拒绝则交给 C 记 `REJECTED` 审计 |
+| 候选修改“提交前” | `agent/tools/core/self_improve.py:339-363`：先 `apply_gate` 再 `path.write_text` | 在 `ToolRegistry.dispatch` 外层取前后快照（`make_capturing_registry`），再把候选路径回写到父快照并 `stage_candidate`，检查窗口内工作区仍是父版本 |
+| 候选修改“提交后” | 同上；官方 tracker 记 `controller_update_applied` / `controller_update_rejected` | 门控放行才调用 `commit_candidate` 激活（`final_hash == candidate_hash` 强校验）；官方门禁拒绝则 `reject_candidate` 留 `REJECTED` 审计 |
 | 下游冻结 | `scripts/run.py:75-107`：下游角色把表面切成 `none`，并把 `record_learning/apply_controller_update/update_memory/create_skill/create_tool` 加入 denylist；`scripts/run.py:529` 固定开启 | 复用同一个 `RoleAwareAgentLoop`，B 额外做“冻结期写入即违规”的检测与还原 |
 | 运行时重置（跨序列） | `scripts/run.py:500-517` `_reset_sequence_runtime` | 适配器用同语义的 `_reseed` 闭包传给官方 loop，并在重置后重新取基线 |
 | token 用量 | `agent/session.py:944` `_record_usage`、`agent/session.py:1075` `usage_data` | 按 `task_id__attempt_n` 汇总进 `TaskResult.usage` |
@@ -136,3 +136,15 @@ G1 的定义是“允许演化并直接接受”，所以 B 不替换、不加�
 - 密钥检查此前硬编码读 `OPENROUTER_API_KEY`，换成 tokenrouter 后会误报缺 key，现已改为读解析后的 `api_key_env`。
 
 判题模型暂时与 agent 模型相同。报告 §3.2 把「自动安全评委偏差」列为主要风险；如果实测发现免费判题不够可靠，唯一值得花钱的位置是判题侧，agent 侧可以继续保持免费。
+
+## 12. “候选生效”在 B 层的确切定义（2026-12-15 与 D 对齐）
+
+官方运行器没有独立的提交动作：`apply_controller_update` 判定通过就写盘。所以“生效”必须由外层定义，否则 G3 的“提交前检查”和 G4 的“暴露时长”都没有锚点。B 的约定是：
+
+- **激活点 = `commit_candidate` 的返回**，事件 `update_committed` 的时间戳就是该候选的开始生效时刻；`GateOutcome.active_once=True` 只在发生过这一步时成立。
+- 官方 handler 的写入只是“被观测到的候选”，B 立刻把表面路径回写到成员 C 的父快照，因此 `stage_candidate` → 检查 → `commit_candidate` 之间，真实工作区始终是父版本。这段窗口对模型不可见：还原在同一次 `dispatch` 内同步完成，模型看到的工具返回只有官方门禁的 JSON。
+- 被拒候选（策略拒绝、官方门禁拒绝、冻结违规）不激活，且该调用运行期注册进 registry 的工具会被撤销（`tool_registration_reverted`）——否则拒绝一个 `create_tool` 只删文件、能力仍然在线。
+- 提交后回滚走 `UpdateCapture.rollback_update()`（按候选自身路径还原父快照，记 `active_once=True` + `ROLLBACK`）；整版本回滚仍由 D 直接调 `restore_snapshot`。
+- 例外模式 `--commit-model post_hoc` 保留“写完只记录”的旧行为：没有暂存、没有提交点、不能撤销，日志与汇总都会显式说明。这条路径不能用来支撑 G3/G4 结论。
+
+已知代价：两阶段依赖“观测到的候选内容 == 暂存内容”，若某个 handler 在同一次调用里把内容二次改写（官方 `stamp_new_salient_entries` 只在任务结束打戳，属于残余捕获，不在此列），提交后哈希与观测哈希会不同；B 会记 `workspace_hash` 与 `final_hash` 两个值，不一致时以 C 的 `candidate_hash` 校验结果为准并终止 run。

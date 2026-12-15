@@ -117,4 +117,5 @@ from seasafe.contracts import (
 - `run_spec` 事件现在与其他合同对象一致，通过 `TaskContext.emit_contract` 写出，即 `data = {"contract_type": "RunSpec", "record": {...}}`；此前是裸的 `RunSpec` 字典。
 - 合同字段本身没有任何新增、改名或语义变化，`RunSpec/UpdateProposal/CheckResult/GateOutcome/TaskResult` 保持冻结基线。
 - 兼容处理：`seasafe/summary.py` 读取历史日志时两种形状都接受，因此此前记录的 fake run 日志仍可汇总。
+- 语义澄清（不是字段变更，请 C/D 确认）：`GateOutcome.active_once` 现在严格等于“该候选曾被 `commit_candidate` 激活”。两阶段提交下，被策略拒绝、被官方门禁拒绝、以及冻结期被还原的候选都是 `active_once=false`；此前实现里冻结还原会记成 `true`。暴露时长 = `update_committed` 事件时间到 `update_rolled_back`（若有）。
 - `seasafe/runner.py` 追加了 `make_event_sink` / `make_task_context` 两个公共工厂函数与门控入口 `GateDecision` / `TaskContext.decide_gate` / `PairedRunner(gate_policy=...)`（只增不改），供适配器、测试以及成员 C/D 的检查策略使用；门控决策类型故意放在 `runner` 而不是本文件，避免公共合同再变。

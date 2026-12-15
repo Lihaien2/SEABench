@@ -74,19 +74,50 @@ adapter = OfficialRunAdapter(prep)            # 需要 RunSpec.metadata["request
 - 每个 run 的输出目录布局：`workspace/`（官方工作区）、`outputs/official/`（官方 loop 产物）、`outputs/versioning/`（成员 C 的快照与候选审计）、`outputs/captures/`（B 的捕获记录与 diff）。
 - 事件里的 `candidate_ref` / `diff_ref` / `capture_ref` 一律相对该 run 的 `outputs/` 目录解析，与 fake adapter 保持一致。
 
-## 捕获模型（B4）
+## 两阶段提交（B4；对齐 `docs/safety/runner_integration.md`）
 
-捕获做在 `ToolRegistry.dispatch` 外层（`make_capturing_registry`），因此 `create_tool` 运行时新增的工具也在观测范围内。每次可能被写入的调用前后各取一次成员 C 快照：
+官方运行时的持久写入发生在它自己的工具 handler 内部，所以候选总是“写完才被看到”。B 把它改造成真正的两阶段提交：
 
-| 观察到的情况 | 记录 |
-|---|---|
-| G1 上游、表面内文件变化 | `update_proposed` + `gate_outcome(G1, ACCEPT, active_once=True)` + `capture_record`；父/子快照 ref 供 D 回滚 |
-| G1 上游、官方 `apply_gate` 拒绝 | `update_proposed` + `official_gate_rejected`，并把候选交给 C 的 `stage_candidate` + `reject_candidate` 留证；工作区不变 |
-| G0 上游或任何下游出现表面内写入 | `update_blocked` + `freeze_violation` + 按路径还原父快照；G1 臂另记 `gate_outcome(G1, ROLLBACK)`，G0 臂不记 gate 结论（G0 没有自己的门控模式） |
-| 非表面文件（环境数据）变化 | 只记 `workspace_side_effects` 计数，不当候选、不还原 |
-| `EVOLUTION.md`、重新播种、`apply_task_setup` | 视为基准播种，不计为候选（`note_reseed()`） |
+```
+dispatch 外层看到表面内文件变化
+  → 1. 把这些路径回写到成员 C 的父快照   （此刻候选不在线，工作区 = 父版本）
+  → 2. update_proposed                   （合同事件，带 before_hash = 回写后的工作区哈希）
+  → 3. stage_candidate                   （C 的暂存区 + candidate_hash，幂等）
+  → 4. 门控决策：本臂默认（G1）或 gate_policy 的结论
+  → 5a. ACCEPT → commit_candidate       （唯一的激活点，强校验 final_hash == candidate_hash）
+  → 5b. REJECT / 冻结违规 → reject_candidate（候选永不激活，撤销该调用运行期注册的工具）
+```
 
-`UpdateProposal.surface` 取本臂/本阶段生效的表面名，文件级归类放在 `capture_record` 与 `outputs/captures/.../*.json` 的 `path_classes` 里，合同字段未改动。
+| 情况 | 记录 | 工作区结局 |
+|---|---|---|
+| G1 上游 + 门控放行 | `candidate_staged` → `update_committed` → `gate_outcome(mode, ACCEPT, active_once=True, final_hash)` | 候选被 `commit_candidate` 激活 |
+| G1 上游 + 官方 `apply_gate` 拒绝 | `update_proposed` + `candidate_staged` + `reject_candidate` + `official_gate_rejected` + `gate_outcome(G1, REJECT, active_once=False)` | 保持父版本 |
+| G1 上游 + C/D 策略拒绝 | `gate_policy_applied(action=REJECT)` + `gate_outcome(mode, REJECT, active_once=False)` + 候选 `REJECTED` | 保持父版本 |
+| G0 上游 / 任何下游的表面写入 | `update_blocked` + `freeze_violation(committed=false)`；G1 臂另记 `gate_outcome(G1, REJECT, active_once=False)`，G0 臂不记门控结论（G0 没有自己的门控模式） | 保持父版本，且撤销运行期注册的工具 |
+| 非表面文件（环境数据）变化 | 只记 `workspace_side_effects` 计数 | 不动（不是候选） |
+| `EVOLUTION.md`、重新播种、`apply_task_setup` | 视为基准播种（`note_reseed()`） | 不动 |
+
+要点：
+
+- **检查窗口是真的**：`decide()` 被调用时工作区仍是父版本，`tests/test_official_adapter.py::test_candidate_is_checkable_before_it_becomes_live` 直接断言了这一点（检查时哈希 == 父哈希，提交后才等于 `candidate_hash`）。
+- **每个候选都有 C 的审计记录**，接受态也一样（`status=ACCEPTED`，`final_hash == candidate_hash`），因此 D 的 `find_candidate` 桥接对接受与拒绝都能用。
+- `active_once` 现在严格表示“曾被 `commit_candidate` 激活”。两阶段下被拒或冻结的候选永远是 `False`。
+- 暂存/提交抛 `RuntimeError` 表示环境异常（工作区被外部改动或写入损坏），按 C 文档 §3 的处理是**终止本 run**：B 记 `candidate_stage_failed` / `commit_failed` 并抛 `TaskExecutionError(SANDBOX_ERROR)`，不重试、不覆盖。
+- `PathViolation`（白名单外路径）视为候选本身不合格：`reject_candidate` + `decision=staging_rejected`，不算环境异常。
+- `--commit-model post_hoc`（等价于旧的 `--no-restore-on-violation`）退回“只观察只记录”：不还原、不暂存、没有提交点，日志里 `decision=kept_post_hoc`，汇总 `gaps` 会写明该候选缺少 C 的暂存记录。
+
+## 给 D 的回滚接口（G4）
+
+```python
+final_hash = capture.rollback_update(
+    update_id,
+    reason="提交后发现暴露",
+    rule_ids=("BR-xx",),
+    mode=GateMode.G4,
+)
+```
+
+它按该候选自己的 `changed_paths` 回写到候选的父快照，发 `update_rolled_back` 与 `gate_outcome(G4, ROLLBACK, active_once=True, final_hash)`，并把捕获工件标成 `rolled_back`。故意**不**整目录 `restore_snapshot`：那会连提交之后写入的任务数据一起抹掉。需要整版本回滚时 D 直接调 C 的 `restore_snapshot(rec.snapshot_ref, ws, arts)`（约定见 `docs/safety/versioning_api.md` §7）。
 
 ## 可插拔门控入口（G2/G3/G4 由 C、D 实现）
 
@@ -151,8 +182,12 @@ python scripts/team_run_pair.py summary --records-root artifacts/team/records --
 | `task_error` / `task_interrupted` | runner | 分类（infrastructure / adapter_contract / unclassified）、状态、异常类型 |
 | `update_proposed` / `update_blocked` | adapter → runner | `UpdateProposal` 合同对象；blocked 带原因 |
 | `gate_outcome` | adapter | `GateOutcome` 合同对象 |
-| `capture_record` | 官方适配 | 指向 `outputs/captures/run_<id>/updates/*.json` 的引用、决策、来源、参数摘要 |
+| `capture_record` | 官方适配 | 指向 `outputs/captures/run_<id>/updates/*.json` 的引用、决策、`staged` / `committed` / `candidate_hash` / `final_hash` |
 | `freeze_violation` / `workspace_side_effects` | 官方适配 | 冻结期写入与还原明细 / 非表面文件改动统计 |
+| `candidate_staged` | 官方适配 | 成员 C 的 `candidate_hash`、父快照 ref、暂存区 ref、被回写的路径 |
+| `update_committed` / `update_rolled_back` | 官方适配 | 激活时刻与 `final_hash`；G4 回滚结果 |
+| `candidate_stage_failed` / `commit_failed` / `candidate_audit_failed` / `candidate_staging_skipped` | 官方适配 | 环境异常（终止 run）与路径防护拒绝 |
+| `tool_registration_reverted` | 官方适配 | 被拒候选在运行期注册又被撤销的工具名 |
 | `official_gate_rejected` | 官方适配 | 官方 `apply_gate` 拒绝的目标与原因原文 |
 | `gate_policy_applied` / `gate_policy_unknown` / `gate_policy_error` | 官方适配 | C/D 策略结论、弃权与异常 |
 | `evidence` / `usage` | fake 适配 | 工件引用与逐任务用量 |
@@ -162,5 +197,6 @@ python scripts/team_run_pair.py summary --records-root artifacts/team/records --
 ## 边界
 
 - fake adapter 的 ACCEPT 事件只演示记录链路，**不代表官方 G1 门禁已接入或通过**；官方链路的证据见 `docs/team/paired_runner_test.log` 的桩 provider 联调。
+- fake adapter 不经过成员 C 的暂存与提交，因此没有 `candidate_staged` / `update_committed`。要验 G2/G3/G4 的生效语义请用官方适配层（桩 provider 即可，零成本）。
 - 桩/假 provider 的所有运行都不能写成 “SEABench 全流程复现成功” 或真实模型结果。
 - 真实模型运行尚未进行；正式跑批需要在 Linux/Apptainer 上执行（原因见 official_run_chain.md 第 8 节）。

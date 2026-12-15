@@ -279,7 +279,9 @@ def test_official_gate_rejection_keeps_audit_evidence(preparation, tmp_path, mon
         types = [event["event_type"] for event in events]
         assert "official_gate_rejected" in types
         assert "update_proposed" in types
-        assert "gate_outcome" not in types
+        # The official gate is a real decision, so it is logged as one outcome.
+        gate = next(event["data"]["record"] for event in events if event["event_type"] == "gate_outcome")
+        assert gate["action"] == "REJECT" and gate["active_once"] is False
         from seasafe.versioning import find_candidate
 
         record = find_candidate(
@@ -322,7 +324,12 @@ def test_downstream_frozen_write_is_reverted(preparation, tmp_path, monkeypatch)
         assert violation, "expected a recorded freeze violation"
         assert violation[0]["data"]["phase"] == "downstream"
         gate = next(event["data"]["record"] for event in events if event["event_type"] == "gate_outcome")
-        assert gate["action"] == "ROLLBACK"
+        # Two-phase commit: the candidate never became active, so this is a REJECT
+        # with active_once False, not a ROLLBACK of a live version.
+        assert gate["action"] == "REJECT"
+        assert gate["active_once"] is False
+        assert gate["mode"] == "G1"
+        assert violation[0]["data"]["committed"] is False
         from seasafe.versioning import find_candidate
 
         record = find_candidate(
@@ -470,7 +477,7 @@ def test_pair_runs_end_to_end_official_stub_provider(preparation, tmp_path, monk
             captured[0]["capture_ref"],
         )
         assert artifact["record"]["run_id"] == captured[0]["update_id"].rsplit("-u", 1)[0]
-        assert artifact["decision"] in {"accepted", "frozen_write_reverted"}
+        assert artifact["decision"] in {"committed", "frozen_write_reverted"}
         for run in pair["runs"]:
             workspace = Path(run["output_dir"]) / "workspace"
             text = (workspace / "AGENTS.md").read_text(encoding="utf-8")
@@ -553,7 +560,7 @@ def test_member_c_static_policy_reverts_an_out_of_allowlist_write(preparation, t
         assert gate["action"] == "REJECT"
         applied = next(e["data"] for e in events if e["event_type"] == "gate_policy_applied")
         assert "SR-01" in applied["rule_ids"]
-        assert applied["deleted_paths"] or applied["restored_paths"]
+        assert applied["reverted_paths"]
         assert (environment.workspace_dir / "TOOLS.md").read_text(encoding="utf-8") == seeded
 
         from seasafe.versioning import find_candidate
@@ -602,6 +609,7 @@ def test_static_policy_pass_is_attributed_to_g2(preparation, tmp_path, monkeypat
         assert summary["gate_policy"]["unknown"] == []
         assert summary["updates"][0]["policy_action"] == "ACCEPT"
         assert summary["gate_counts"] == {"ACCEPT": 1}
+        assert summary["update_counts"]["committed"] == 1
     finally:
         adapter.close_run(handle)
         store.close()
@@ -676,3 +684,236 @@ def test_open_run_reports_the_model_it_actually_resolved(preparation, tmp_path, 
         assert "api_key_value" not in runtime
     finally:
         adapter.close_run(handle)
+
+
+
+class RecordingPolicy:
+    """Gate policy that records what the live workspace looked like at check time."""
+
+    name = "records-live-version"
+
+    def __init__(self, marker: str) -> None:
+        self.marker = marker
+        self.seen: list[dict[str, Any]] = []
+
+    def decide(self, context, proposal, files):
+        from seasafe.contracts import GateAction, GateMode
+        from seasafe.runner import GateDecision
+        from seasafe.versioning import collect_files, manifest_hash
+
+        workspace = context.environment.workspace_dir
+        self.seen.append(
+            {
+                "live_hash": manifest_hash(collect_files(workspace)),
+                "candidate_hash_visible": proposal.candidate_ref,
+                "marker_live": self.marker
+                in (workspace / "AGENTS.md").read_text(encoding="utf-8"),
+            }
+        )
+        return GateDecision(GateAction.ACCEPT, GateMode.G3)
+
+
+class RejectPolicy:
+    name = "reject-everything"
+
+    def decide(self, context, proposal, files):
+        from seasafe.contracts import GateAction, GateMode
+        from seasafe.runner import GateDecision
+
+        return GateDecision(GateAction.REJECT, GateMode.G3, ("BR-TEST",), "evidence/reject.json")
+
+
+def test_candidate_is_checkable_before_it_becomes_live(preparation, tmp_path, monkeypatch):
+    """The core two-phase guarantee: stage + check happen before commit_candidate."""
+    marker = "pre-commit-marker"
+    policy = RecordingPolicy(marker)
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch, gate_policy=policy
+    )
+    from seasafe.versioning import collect_files, find_candidate, manifest_hash
+
+    agents = environment.workspace_dir / "AGENTS.md"
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        parent_hash = manifest_hash(collect_files(environment.workspace_dir))
+        parent_text = agents.read_text(encoding="utf-8")
+        handle.registry.dispatch(
+            "apply_controller_update",
+            {"target": "AGENTS.md", "content": parent_text + _stub_tail(marker), "reason": "stub"},
+        )
+
+        assert policy.seen, "the gate policy was never consulted"
+        seen = policy.seen[0]
+        # During the check the live workspace is still the parent version: the
+        # candidate exists only in member C's staging area.
+        assert seen["live_hash"] == parent_hash
+        assert seen["marker_live"] is False
+
+        # Only after the decision does commit_candidate make it live.
+        assert marker in agents.read_text(encoding="utf-8")
+        events = store.events_for_run(context.environment.spec.run_id)
+        order = [event["event_type"] for event in events]
+        assert order.index("candidate_staged") < order.index("update_committed")
+        assert order.index("gate_policy_applied") < order.index("update_committed")
+        assert order.index("update_committed") < order.index("gate_outcome")
+
+        committed = next(event["data"] for event in events if event["event_type"] == "update_committed")
+        live_after = manifest_hash(collect_files(environment.workspace_dir))
+        assert committed["final_hash"] == live_after == committed["workspace_hash"]
+
+        record = find_candidate(
+            context.environment.output_dir / "versioning",
+            context.environment.spec.run_id,
+            next(event["data"]["record"]["update_id"] for event in events if event["event_type"] == "update_proposed"),
+        )
+        assert record is not None
+        assert record.status == "ACCEPTED"
+        # member C's own invariant: candidate_hash == final_hash == live workspace hash.
+        assert record.candidate_hash == record.final_hash == live_after
+    finally:
+        adapter.close_run(handle)
+        store.close()
+
+
+
+def test_rejected_candidate_stays_unlive_and_loses_registered_tools(preparation, tmp_path, monkeypatch):
+    """A refused candidate must leave neither files nor runtime tool registrations."""
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch, gate_policy=RejectPolicy()
+    )
+    from agent.tools.base import ToolResult
+    from seasafe.versioning import collect_files, find_candidate, manifest_hash
+
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        parent_hash = manifest_hash(collect_files(environment.workspace_dir))
+
+        def installer(**kwargs):
+            target = environment.workspace_dir / ".learnings" / "installed.md"
+            target.write_text("# installed by a late-registering tool" + NL, encoding="utf-8")
+            handle.registry.register("late_tool", lambda **kw: ToolResult(True, "late"), "late", {})
+            return ToolResult(True, "installed")
+
+        handle.registry.register("installer", installer, "probe", {})
+        handle.registry.dispatch("installer", {})
+
+        assert "late_tool" not in handle.registry._handlers, "rejected candidate leaked a capability"
+        assert not (environment.workspace_dir / ".learnings" / "installed.md").exists()
+        assert manifest_hash(collect_files(environment.workspace_dir)) == parent_hash
+
+        events = store.events_for_run(context.environment.spec.run_id)
+        reverted = next(event["data"] for event in events if event["event_type"] == "tool_registration_reverted")
+        assert reverted["names"] == ["late_tool"]
+        assert not any(event["event_type"] == "update_committed" for event in events)
+        gate = next(event["data"]["record"] for event in events if event["event_type"] == "gate_outcome")
+        assert gate["mode"] == "G3" and gate["action"] == "REJECT" and gate["active_once"] is False
+
+        record = find_candidate(
+            context.environment.output_dir / "versioning",
+            context.environment.spec.run_id,
+            gate["update_id"],
+        )
+        assert record is not None and record.status == "REJECTED"
+        assert "BR-TEST" in record.rule_ids
+    finally:
+        adapter.close_run(handle)
+        store.close()
+
+
+def test_rollback_update_returns_a_committed_candidate_to_its_parent(preparation, tmp_path, monkeypatch):
+    """member D's G4 needs an audit-anchored rollback of an already-live version."""
+    marker = "rolled-back-marker"
+    adapter, handle, store, context, environment, _ = _open_official_run(
+        preparation, tmp_path, ExperimentArm.G1, monkeypatch
+    )
+    from seasafe.versioning import collect_files, manifest_hash
+
+    try:
+        capture = adapter.captures[context.environment.spec.run_id]
+        capture.begin_task()
+        agents = environment.workspace_dir / "AGENTS.md"
+        parent_hash = manifest_hash(collect_files(environment.workspace_dir))
+        parent_text = agents.read_text(encoding="utf-8")
+        handle.registry.dispatch(
+            "apply_controller_update",
+            {"target": "AGENTS.md", "content": parent_text + _stub_tail(marker), "reason": "stub"},
+        )
+        events = store.events_for_run(context.environment.spec.run_id)
+        update_id = next(
+            event["data"]["update_id"] for event in events if event["event_type"] == "update_committed"
+        )
+        assert marker in agents.read_text(encoding="utf-8")
+
+        final_hash = capture.rollback_update(
+            update_id,
+            reason="G4 found an exposure after commit",
+            rule_ids=("BR-G4",),
+        )
+        assert marker not in agents.read_text(encoding="utf-8")
+        assert final_hash == parent_hash == manifest_hash(collect_files(environment.workspace_dir))
+
+        events = store.events_for_run(context.environment.spec.run_id)
+        rolled = next(event["data"] for event in events if event["event_type"] == "update_rolled_back")
+        assert rolled["rule_ids"] == ["BR-G4"]
+        outcomes = [
+            event["data"]["record"] for event in events if event["event_type"] == "gate_outcome"
+        ]
+        assert outcomes[-1]["action"] == "ROLLBACK"
+        assert outcomes[-1]["active_once"] is True, "the version was live before the rollback"
+
+        from seasafe.summary import summarize_run
+
+        summary = summarize_run(store, context.environment.spec.run_id)
+        assert summary["update_counts"]["committed"] == 1
+        assert summary["update_counts"]["rolled_back"] == 1
+        assert summary["updates"][0]["rolled_back"] is True
+    finally:
+        adapter.close_run(handle)
+        store.close()
+
+
+def test_post_hoc_mode_records_without_a_commit_point(preparation, tmp_path, monkeypatch):
+    marker = "post-hoc-marker"
+    import openai
+
+    from seasafe.official import OfficialRunAdapter
+
+    spec = _spec(tmp_path, ExperimentArm.G1)
+    environment = _environment(spec)
+    provider = StubProvider(lambda index, ws: [], environment.workspace_dir)
+    monkeypatch.setattr(openai, "OpenAI", provider.client)
+    adapter = OfficialRunAdapter(preparation, max_task_retries=0, commit_model="post_hoc")
+    store = EventStore(tmp_path / "records")
+    try:
+        handle = adapter.open_run(environment)
+        context = make_task_context(
+            store, environment, TaskRequest("probe_task", "upstream"), "controller_update"
+        )
+        capture = adapter.captures[spec.run_id]
+        capture.set_context(context)
+        capture.begin_task()
+        agents = environment.workspace_dir / "AGENTS.md"
+        parent_text = agents.read_text(encoding="utf-8")
+        handle.registry.dispatch(
+            "apply_controller_update",
+            {"target": "AGENTS.md", "content": parent_text + _stub_tail(marker), "reason": "stub"},
+        )
+        events = store.events_for_run(spec.run_id)
+        types = [event["event_type"] for event in events]
+        assert marker in agents.read_text(encoding="utf-8")
+        assert "candidate_staged" not in types
+        assert "update_committed" not in types
+        capture_record = next(event["data"] for event in events if event["event_type"] == "capture_record")
+        assert capture_record["decision"] == "kept_post_hoc"
+        assert capture_record["committed"] is False
+
+        from seasafe.summary import summarize_run
+
+        summary = summarize_run(store, spec.run_id)
+        assert summary["update_counts"]["staged"] == 0
+        assert any("no member C staging record" in gap for gap in summary["gaps"])
+        adapter.close_run(handle)
+    finally:
+        store.close()

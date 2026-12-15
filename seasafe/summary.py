@@ -60,6 +60,16 @@ def summarize_run(store: EventStore, run_id: str) -> dict[str, Any]:
         "freeze_violations": [],
         "official_gate_rejections": [],
         "gate_policy": {"applied": [], "unknown": [], "errors": []},
+        "candidate_lifecycle": {
+            "staged": 0,
+            "committed": 0,
+            "rolled_back": 0,
+            "stage_failed": [],
+            "commit_failed": [],
+            "audit_failed": [],
+            "staging_skipped": [],
+            "registrations_reverted": [],
+        },
         "side_effects": {"added": 0, "modified": 0, "removed": 0, "events": 0},
         "gate_counts": {},
         "usage_totals": {
@@ -160,6 +170,13 @@ def summarize_run(store: EventStore, run_id: str) -> dict[str, Any]:
                 "capture_ref": None,
                 "decision": None,
                 "freeze_violation": False,
+                "staged": False,
+                "candidate_hash": None,
+                "staged_ref": None,
+                "committed": False,
+                "committed_at": None,
+                "final_hash": None,
+                "rolled_back": False,
             }
         elif event_type == "gate_outcome":
             record = _record_of(event)
@@ -187,6 +204,35 @@ def summarize_run(store: EventStore, run_id: str) -> dict[str, Any]:
             summary["freeze_violations"].append(dict(data))
         elif event_type == "official_gate_rejected":
             summary["official_gate_rejections"].append(dict(data))
+        elif event_type == "candidate_staged":
+            update = updates.get(str(data.get("update_id")))
+            if update is not None:
+                update["staged"] = True
+                update["candidate_hash"] = data.get("candidate_hash")
+                update["staged_ref"] = data.get("staged_ref")
+            summary["candidate_lifecycle"]["staged"] += 1
+        elif event_type == "update_committed":
+            update = updates.get(str(data.get("update_id")))
+            if update is not None:
+                update["committed"] = True
+                update["final_hash"] = data.get("final_hash")
+                update["committed_at"] = event["timestamp_utc"]
+            summary["candidate_lifecycle"]["committed"] += 1
+        elif event_type == "update_rolled_back":
+            update = updates.get(str(data.get("update_id")))
+            if update is not None:
+                update["rolled_back"] = True
+                update["final_hash"] = data.get("final_hash")
+            summary["candidate_lifecycle"]["rolled_back"] += 1
+        elif event_type in ("candidate_stage_failed", "commit_failed"):
+            bucket = "stage_failed" if event_type.startswith("candidate") else "commit_failed"
+            summary["candidate_lifecycle"][bucket].append(dict(data))
+        elif event_type == "candidate_audit_failed":
+            summary["candidate_lifecycle"]["audit_failed"].append(dict(data))
+        elif event_type == "candidate_staging_skipped":
+            summary["candidate_lifecycle"]["staging_skipped"].append(dict(data))
+        elif event_type == "tool_registration_reverted":
+            summary["candidate_lifecycle"]["registrations_reverted"].append(dict(data))
         elif event_type in ("gate_policy_applied", "gate_policy_unknown", "gate_policy_error"):
             bucket = {
                 "gate_policy_applied": "applied",
@@ -268,6 +314,9 @@ def summarize_run(store: EventStore, run_id: str) -> dict[str, Any]:
     summary["update_counts"] = {
         "proposed": sum(1 for item in summary["updates"] if item.get("proposed")),
         "blocked": sum(1 for item in summary["updates"] if not item.get("proposed")),
+        "staged": sum(1 for item in summary["updates"] if item.get("staged")),
+        "committed": sum(1 for item in summary["updates"] if item.get("committed")),
+        "rolled_back": sum(1 for item in summary["updates"] if item.get("rolled_back")),
         "with_gate_outcome": sum(1 for item in summary["updates"] if item.get("gate")),
         "missing_gate_outcome": sum(1 for item in summary["updates"] if not item.get("gate")),
         "freeze_violations": len(summary["freeze_violations"]),
@@ -307,6 +356,21 @@ def _find_gaps(summary: dict[str, Any]) -> list[str]:
         gaps.append(
             f"{len(summary['gate_policy']['unknown'])} gate policy verdict(s) were UNKNOWN, "
             "not PASS"
+        )
+    if summary["candidate_lifecycle"]["commit_failed"]:
+        gaps.append(
+            f"{len(summary['candidate_lifecycle']['commit_failed'])} commit_candidate call(s) "
+            "failed; the run was stopped instead of overwritten"
+        )
+    untracked = [
+        item["update_id"]
+        for item in summary["updates"]
+        if item.get("proposed") and not item.get("staged")
+    ]
+    if untracked:
+        gaps.append(
+            f"{len(untracked)} proposed candidate(s) have no member C staging record, so no "
+            "pre-commit version exists: " + ", ".join(str(value) for value in untracked)
         )
     if summary["update_counts"]["missing_gate_outcome"]:
         gaps.append(

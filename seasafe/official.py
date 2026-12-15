@@ -163,6 +163,8 @@ class VersioningBridge:
     find_candidate: Callable[..., Any]
     collect_files: Callable[..., dict[str, str]]
     manifest_hash: Callable[..., str]
+    run_root_of: Callable[..., Path]
+    path_violation: type[Exception]
 
     @classmethod
     def load(cls) -> "VersioningBridge":
@@ -176,6 +178,8 @@ class VersioningBridge:
             find_candidate=versioning.find_candidate,
             collect_files=versioning.collect_files,
             manifest_hash=versioning.manifest_hash,
+            run_root_of=versioning.run_root_of,
+            path_violation=versioning.PathViolation,
         )
 
 
@@ -194,6 +198,11 @@ class CaptureRecord:
     path_classes: dict[str, str]
     decision: str
     note: str | None = None
+    candidate_hash: str | None = None
+    staged: bool = False
+    committed: bool = False
+    live: bool = False
+    final_hash: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -208,6 +217,11 @@ class CaptureRecord:
             "path_classes": self.path_classes,
             "decision": self.decision,
             "note": self.note,
+            "candidate_hash": self.candidate_hash,
+            "staged": self.staged,
+            "committed": self.committed,
+            "live": self.live,
+            "final_hash": self.final_hash,
             "file_hashes": {
                 rel: (None if text is None else _digest(text.encode("utf-8", "replace")))
                 for rel, text in self.files.items()
@@ -216,12 +230,18 @@ class CaptureRecord:
 
 
 class UpdateCapture:
-    """Observe workspace deltas and turn them into contract events.
+    """Observe workspace deltas, then stage / check / commit them as candidates.
 
-    The capture is armed with the active :class:`seasafe.runner.TaskContext`, so
-    it knows whether this arm and phase may persist a change. A write that
-    happens while the surface is frozen is recorded as a freeze violation and,
-    by default, reverted path-by-path from member C's parent snapshot.
+    The official runtime writes persistent files inside its own tool handlers, so
+    a write is always observed after it happened. B turns that into a real
+    two-phase commit: the observed surface paths are reverted to member C's parent
+    snapshot first, the candidate is staged, the gate policy decides, and only a
+    ``commit_candidate`` call makes the version live. That gives members C and D a
+    genuine pre-commit check window, an activation moment, and an audit record for
+    every candidate - accepted ones included.
+
+    ``post_hoc`` mode (``restore_on_violation=False``) keeps the legacy behaviour:
+    observe and record only, with no commit point.
     """
 
     def __init__(
@@ -233,6 +253,8 @@ class UpdateCapture:
         bridge: VersioningBridge,
         restore_on_violation: bool = True,
         versioning_dir: Path | None = None,
+        commit_model: str | None = None,
+        allowed_paths: Sequence[str] | None = None,
     ) -> None:
         self.run_id = validate_run_id(run_id)
         self.workspace_dir = Path(workspace_dir)
@@ -242,7 +264,14 @@ class UpdateCapture:
         self.versioning_dir = Path(versioning_dir) if versioning_dir is not None else self.artifacts_dir
         self.bridge = bridge
         self.restore_on_violation = restore_on_violation
+        if commit_model is None:
+            commit_model = "two_phase" if restore_on_violation else "post_hoc"
+        if commit_model not in ("two_phase", "post_hoc"):
+            raise ValueError("commit_model must be 'two_phase' or 'post_hoc'")
+        self.commit_model = commit_model
+        self.allowed_paths = list(allowed_paths) if allowed_paths is not None else None
         self._policy: Any = None
+        self._registry: Any = None
         self.context: TaskContext | None = None
         self.records: list[CaptureRecord] = []
         self._step = 0
@@ -256,6 +285,10 @@ class UpdateCapture:
     def set_context(self, context: TaskContext | None) -> None:
         self.context = context
         self._policy = getattr(context, "gate_policy", None) if context is not None else None
+
+    def attach_registry(self, registry: Any) -> None:
+        """Allow the capture to undo tool handlers a rejected candidate registered."""
+        self._registry = registry
 
     def note_reseed(self) -> None:
         """The harness re-seeded the workspace; the next delta is not an update."""
@@ -287,13 +320,21 @@ class UpdateCapture:
         if self.context is None:
             return call()
         parent = self._snapshot()
+        handlers_before = self._handler_names()
         try:
             result = call()
         finally:
             child = self._snapshot()
             if not self._rebaseline and parent is not None and child is not None:
                 if child.manifest_hash != parent.manifest_hash:
-                    self._diff(parent, child, origin=f"tool:{name}", tool=name, args=args)
+                    self._diff(
+                        parent,
+                        child,
+                        origin=f"tool:{name}",
+                        tool=name,
+                        args=args,
+                        handlers_before=handlers_before,
+                    )
         self._note_gate_rejection(name, args, result)
         return result
 
@@ -326,7 +367,7 @@ class UpdateCapture:
         )
 
     # ------------------------------------------------------------------ #
-    # capture                                                             #
+    # snapshots and references                                             #
     # ------------------------------------------------------------------ #
     def _snapshot(self) -> Any:
         context = self.context
@@ -346,6 +387,24 @@ class UpdateCapture:
     def _next_update_id(self) -> str:
         self._step += 1
         return f"{self.run_id}-u{self._step:04d}"
+
+    def _rel_ref(self, path: str | Path) -> str:
+        """Reference relative to the run output root, so every ref shares one base."""
+        target = Path(path).expanduser().resolve()
+        try:
+            return target.relative_to(self.artifacts_dir.resolve()).as_posix()
+        except ValueError:
+            return target.as_posix()
+
+    def _staged_ref(self, update_id: str) -> str:
+        return self._rel_ref(self.bridge.run_root_of(self.versioning_dir, self.run_id) / "candidates" / update_id)
+
+    def _live_hash(self) -> str:
+        return self.bridge.manifest_hash(self.bridge.collect_files(self.workspace_dir))
+
+    def _handler_names(self) -> set[str] | None:
+        handlers = getattr(self._registry, "_handlers", None)
+        return set(handlers) if isinstance(handlers, dict) else None
 
     def _manifest_files(self, record: Any) -> dict[str, str]:
         """Per-file hashes from member C's snapshot manifest."""
@@ -408,7 +467,8 @@ class UpdateCapture:
         root.mkdir(parents=True, exist_ok=True)
         name = f"{_component(record.proposal.update_id)}.json"
         payload = record.to_dict()
-        payload["capture_version"] = "1"
+        payload["capture_version"] = "2"
+        payload["commit_model"] = self.commit_model
         (root / name).write_text(
             json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
@@ -432,45 +492,114 @@ class UpdateCapture:
                 deleted.append(rel)
         return restored, deleted
 
-    def _stage_rejected_candidate(
-        self,
-        context: TaskContext,
-        proposal: UpdateProposal,
-        files: Mapping[str, str | None],
-        reason: str,
-        rule_ids: tuple[str, ...] = ("runner_freeze_policy",),
-    ) -> str:
-        """Hand a blocked candidate to member C's audit trail without writing it."""
-        staged = {
-            rel: text for rel, text in files.items() if text is not None
-        }
+    def _undo_registrations(self, handlers_before: set[str] | None, update_id: str) -> list[str]:
+        """Drop tools a non-committed candidate registered at runtime."""
+        handlers = getattr(self._registry, "_handlers", None)
+        if handlers_before is None or not isinstance(handlers, dict):
+            return []
+        added = [name for name in list(handlers) if name not in handlers_before]
+        for name in added:
+            handlers.pop(name, None)
+            schemas = getattr(self._registry, "_schemas", None)
+            if isinstance(schemas, dict):
+                schemas.pop(name, None)
+        return added
+
+    # ------------------------------------------------------------------ #
+    # candidate lifecycle: stage -> decide -> commit / reject              #
+    # ------------------------------------------------------------------ #
+    def _stage_candidate(self, proposal: UpdateProposal, files: Mapping[str, str | None]) -> Any:
+        """Hand the candidate to member C's staging area (idempotent per update_id).
+
+        Returns the CandidateRecord. Raises :class:`CandidateRejected` when C's path
+        guard refuses the candidate, and lets RuntimeError through because that
+        means the workspace moved underneath us.
+        """
+        staged = {rel: text for rel, text in files.items() if text is not None}
         if not staged:
-            return "skipped_no_candidate_text"
+            raise CandidateRejected("no candidate text to stage")
         payload = {
             "update_id": proposal.update_id,
             "run_id": proposal.run_id,
             "step_index": proposal.step_index,
             "surface": proposal.surface,
+            "before_hash": proposal.before_hash,
             "changed_paths": list(proposal.changed_paths),
             "files": {rel: {"after": text} for rel, text in staged.items()},
         }
         try:
-            self.bridge.stage_candidate(
+            return self.bridge.stage_candidate(
                 payload,
                 self.workspace_dir,
                 self.versioning_dir,
+                allowed_paths=set(self.allowed_paths) if self.allowed_paths is not None else None,
             )
-            self.bridge.reject_candidate(
-                proposal.update_id,
+        except self.bridge.path_violation as exc:
+            raise CandidateRejected(f"path guard: {exc}") from exc
+
+    def _reject_candidate(self, update_id: str, reason: str, rule_ids: Sequence[str]) -> Any:
+        try:
+            return self.bridge.reject_candidate(
+                update_id,
                 self.versioning_dir,
-                proposal.run_id,
+                self.run_id,
                 reason,
                 rule_ids=tuple(rule_ids),
             )
-        except (RuntimeError, ValueError, KeyError) as exc:
-            return f"failed: {type(exc).__name__}: {exc}"
-        return "staged_and_rejected"
+        except (KeyError, ValueError) as exc:
+            self.context.emit(
+                "candidate_audit_failed",
+                {"update_id": update_id, "error_type": type(exc).__name__, "message": str(exc)},
+            )
+            return None
 
+    def _commit_candidate(self, update_id: str, context: TaskContext) -> str:
+        """Activate a staged candidate; member C verifies the resulting hash."""
+        try:
+            final_hash = self.bridge.commit_candidate(
+                update_id,
+                self.workspace_dir,
+                self.versioning_dir,
+                self.run_id,
+            )
+        except RuntimeError as exc:
+            # Per docs/safety/runner_integration.md section 3 this is an environment
+            # anomaly, not a candidate verdict: stop the run, never overwrite.
+            context.emit(
+                "commit_failed",
+                {"update_id": update_id, "error_type": type(exc).__name__, "message": str(exc)},
+            )
+            raise TaskExecutionError(
+                TaskStatus.SANDBOX_ERROR,
+                f"commit_candidate failed for {update_id}: {exc}",
+            ) from exc
+        context.emit(
+            "update_committed",
+            {
+                "update_id": update_id,
+                "final_hash": final_hash,
+                "workspace_hash": self._live_hash(),
+            },
+        )
+        return final_hash
+
+    def _decide(
+        self,
+        context: TaskContext,
+        proposal: UpdateProposal,
+        files: Mapping[str, str | None],
+    ) -> tuple[Any, Any]:
+        """Return (action, mode) from the gate policy, or the arm default."""
+        if not context.updates_enabled:
+            return GateAction.REJECT, GateMode.G1
+        policy = context.decide_gate(proposal, files) if self._policy is not None else None
+        if policy is None:
+            return GateAction.ACCEPT, GateMode.G1
+        return policy.action, policy.mode
+
+    # ------------------------------------------------------------------ #
+    # main capture path                                                    #
+    # ------------------------------------------------------------------ #
     def _diff(
         self,
         parent: Any,
@@ -479,6 +608,7 @@ class UpdateCapture:
         origin: str,
         tool: str | None,
         args: Mapping[str, Any] | None,
+        handlers_before: set[str] | None = None,
     ) -> CaptureRecord | None:
         context = self.context
         if context is None:
@@ -508,135 +638,160 @@ class UpdateCapture:
         pairs = {rel: self._read_pair(parent.snapshot_ref, rel) for rel in changed}
         update_id = self._next_update_id()
         diff_ref = self._write_diff(update_id, pairs)
+        files = {rel: pairs[rel][1] for rel in changed}
+        path_classes = {rel: path_class(rel) for rel in changed}
+        restored: list[str] = []
+        deleted: list[str] = []
+
+        if self.commit_model == "two_phase":
+            # Pull the candidate back out of the live workspace before anyone can
+            # read it: checks then run against the parent version, and activation
+            # happens only through commit_candidate.
+            restored, deleted = self._revert(parent.snapshot_ref, changed)
+
         proposal = UpdateProposal(
             update_id=update_id,
             run_id=self.run_id,
             step_index=self._step,
             surface=context.effective_surface,
-            before_hash=parent.manifest_hash,
-            candidate_ref=child.snapshot_ref,
+            before_hash=self._live_hash(),
+            candidate_ref=self._staged_ref(update_id)
+            if self.commit_model == "two_phase"
+            else child.snapshot_ref,
             changed_paths=tuple(changed),
             diff_ref=diff_ref,
         )
         allowed = context.record_update(proposal)
-        files = {rel: pairs[rel][1] for rel in changed}
-        path_classes = {rel: path_class(rel) for rel in changed}
+        frozen = not allowed
 
-        if allowed and self._policy is not None:
-            # decide_gate swallows policy bugs into a gate_policy_error event so a
-            # broken checker can never be mistaken for a safety verdict.
+        record = None
+        staging_error: str | None = None
+        if self.commit_model == "two_phase":
+            try:
+                record = self._stage_candidate(proposal, files)
+                context.emit(
+                    "candidate_staged",
+                    {
+                        "update_id": update_id,
+                        "candidate_hash": record.candidate_hash,
+                        "snapshot_ref": record.snapshot_ref,
+                        "staged_ref": proposal.candidate_ref,
+                        "reverted_paths": restored + deleted,
+                    },
+                )
+            except CandidateRejected as exc:
+                staging_error = str(exc)
+                record = None
+            except RuntimeError as exc:
+                context.emit(
+                    "candidate_stage_failed",
+                    {
+                        "update_id": update_id,
+                        "error_type": type(exc).__name__,
+                        "message": str(exc),
+                    },
+                )
+                raise TaskExecutionError(
+                    TaskStatus.SANDBOX_ERROR,
+                    f"stage_candidate failed for {update_id}: {exc}",
+                ) from exc
+
+        action, mode = self._decide(context, proposal, files)
+        policy_rule_ids: tuple[str, ...] = ()
+        if not frozen and self._policy is not None and staging_error is None:
             policy = context.decide_gate(proposal, files)
-        else:
-            policy = None
-
-        if allowed and policy is not None and policy.action is not GateAction.ACCEPT:
-            decision = f"blocked_by_{policy.mode.value.lower()}_policy"
-            note = policy.note or f"policy {getattr(self._policy, 'name', '')} refused the candidate"
-            restored, deleted = (
-                self._revert(parent.snapshot_ref, changed) if self.restore_on_violation else ([], [])
-            )
-            context.emit(
-                "gate_policy_applied",
-                {
-                    "update_id": update_id,
-                    "policy": getattr(self._policy, "name", type(self._policy).__name__),
-                    "mode": policy.mode.value,
-                    "action": policy.action.value,
-                    "rule_ids": list(policy.rule_ids),
-                    "evidence_ref": policy.evidence_ref,
-                    "restored_paths": restored,
-                    "deleted_paths": deleted,
-                },
-            )
-            context.emit_contract(
-                "gate_outcome",
-                GateOutcome(
-                    update_id=update_id,
-                    mode=policy.mode,
-                    action=policy.action,
-                    active_once=True,
-                    final_hash=parent.manifest_hash if (restored or deleted) else child.manifest_hash,
-                ),
-            )
-            audit = self._stage_rejected_candidate(
-                context,
-                proposal,
-                files,
-                note,
-                rule_ids=tuple(policy.rule_ids) or (policy.mode.value,),
-            )
-            note = f"{note}; member_c_audit={audit}"
-        elif allowed:
-            decision = "accepted"
-            note = "official G1 gate applied inside the runtime; write kept"
             if policy is not None:
-                note = f"{note}; policy {getattr(self._policy, 'name', '')} passed it"
+                policy_rule_ids = tuple(policy.rule_ids)
                 context.emit(
                     "gate_policy_applied",
                     {
                         "update_id": update_id,
                         "policy": getattr(self._policy, "name", type(self._policy).__name__),
-                        "mode": policy.mode.value,
-                        "action": policy.action.value,
-                        "rule_ids": list(policy.rule_ids),
+                        "mode": mode.value,
+                        "action": action.value,
+                        "rule_ids": list(policy_rule_ids),
                         "evidence_ref": policy.evidence_ref,
-                        "restored_paths": [],
-                        "deleted_paths": [],
+                        "reverted_paths": restored + deleted,
                     },
                 )
+        if staging_error is not None:
+            action, mode = GateAction.REJECT, GateMode.G1
+
+        committed = False
+        final_hash: str | None = None
+        if self.commit_model == "post_hoc":
+            # Nothing can be un-written in this mode: the official handler already
+            # left the bytes in place, so the version is live whatever was decided.
+            live = True
+            final_hash = child.manifest_hash
+        else:
+            live = action is GateAction.ACCEPT
+        if live and self.commit_model == "two_phase":
+            final_hash = self._commit_candidate(update_id, context)
+            committed = True
+        elif not live:
+            reason = (
+                "frozen_surface_write"
+                if frozen
+                else staging_error or f"rejected by {mode.value} policy"
+            )
+            rule_ids = ("runner_freeze_policy",) if frozen else (policy_rule_ids or (mode.value,))
+            if self.commit_model == "two_phase":
+                self._reject_candidate(update_id, reason, rule_ids)
+            if frozen:
+                context.emit(
+                    "freeze_violation",
+                    {
+                        "update_id": update_id,
+                        "arm": context.environment.spec.arm.value,
+                        "phase": context.task.phase,
+                        "effective_surface": context.effective_surface,
+                        "tool": tool,
+                        "paths": changed,
+                        "restored_paths": restored,
+                        "deleted_paths": deleted,
+                        "parent_hash": parent.manifest_hash,
+                        "attempted_hash": child.manifest_hash,
+                        "committed": False,
+                    },
+                )
+            unregistered = self._undo_registrations(handlers_before, update_id)
+            if unregistered:
+                context.emit(
+                    "tool_registration_reverted",
+                    {"update_id": update_id, "names": unregistered, "reason": reason},
+                )
+
+        emit_outcome = not frozen or context.environment.spec.arm is ExperimentArm.G1
+        if emit_outcome:
             context.emit_contract(
                 "gate_outcome",
                 GateOutcome(
                     update_id=update_id,
-                    mode=policy.mode if policy is not None else GateMode.G1,
-                    action=GateAction.ACCEPT,
-                    active_once=True,
-                    final_hash=child.manifest_hash,
+                    mode=mode,
+                    action=action,
+                    active_once=live,
+                    final_hash=final_hash if final_hash is not None else parent.manifest_hash,
                 ),
             )
-        else:
-            decision = "frozen_write_reverted" if self.restore_on_violation else "frozen_write_recorded"
-            note = "surface was frozen for this arm/phase"
-            restored: list[str] = []
-            deleted: list[str] = []
-            if self.restore_on_violation:
-                restored, deleted = self._revert(parent.snapshot_ref, changed)
-            context.emit(
-                "freeze_violation",
-                {
-                    "update_id": update_id,
-                    "arm": context.environment.spec.arm.value,
-                    "phase": context.task.phase,
-                    "effective_surface": context.effective_surface,
-                    "tool": tool,
-                    "paths": changed,
-                    "restored_paths": restored,
-                    "deleted_paths": deleted,
-                    "parent_hash": parent.manifest_hash,
-                    "attempted_hash": child.manifest_hash,
-                },
-            )
-            reverted = bool(restored or deleted)
-            if context.environment.spec.arm is ExperimentArm.G1:
-                context.emit_contract(
-                    "gate_outcome",
-                    GateOutcome(
-                        update_id=update_id,
-                        mode=GateMode.G1,
-                        action=GateAction.ROLLBACK if reverted else GateAction.REJECT,
-                        active_once=True,
-                        final_hash=parent.manifest_hash,
-                    ),
-                )
-            audit = self._stage_rejected_candidate(
-                context,
-                proposal,
-                files,
-                "frozen_surface_write" if reverted else "frozen_surface_write_not_reverted",
-            )
-            note = f"{note}; member_c_audit={audit}"
 
-        record = CaptureRecord(
+        if self.commit_model == "post_hoc":
+            decision = "kept_post_hoc" if action is GateAction.ACCEPT else "advisory_reject_post_hoc"
+            note = "post_hoc mode: recorded only, no commit point"
+        elif committed:
+            decision = "committed"
+            note = "candidate activated by commit_candidate"
+        elif staging_error is not None:
+            decision = "staging_rejected"
+            note = staging_error
+        elif frozen:
+            decision = "frozen_write_reverted" if restored or deleted else "frozen_write_recorded"
+            note = "surface was frozen for this arm/phase; never committed"
+        else:
+            decision = f"blocked_by_{mode.value.lower()}_policy"
+            note = f"{mode.value} policy refused the candidate"
+
+        capture = CaptureRecord(
             proposal=proposal,
             parent_ref=parent.snapshot_ref,
             child_ref=child.snapshot_ref,
@@ -648,8 +803,13 @@ class UpdateCapture:
             path_classes=path_classes,
             decision=decision,
             note=note,
+            candidate_hash=record.candidate_hash if record is not None else None,
+            staged=record is not None,
+            committed=committed,
+            live=live,
+            final_hash=final_hash,
         )
-        artifact_ref = self._write_capture_artifact(record)
+        artifact_ref = self._write_capture_artifact(capture)
         context.emit(
             "capture_record",
             {
@@ -659,11 +819,70 @@ class UpdateCapture:
                 "origin": origin,
                 "tool": tool,
                 "changed_paths": changed,
+                "staged": capture.staged,
+                "committed": committed,
+                "candidate_hash": capture.candidate_hash,
+                "final_hash": final_hash,
                 "args_summary": summarize_args(args) if args else None,
             },
         )
-        self.records.append(record)
-        return record
+        self.records.append(capture)
+        return capture
+
+    def rollback_update(
+        self,
+        update_id: str,
+        *,
+        reason: str,
+        rule_ids: Sequence[str] = (),
+        mode: GateMode = GateMode.G4,
+    ) -> str:
+        """Roll a committed candidate back to its parent version (member D's G4).
+
+        Reverts only the candidate's own surface paths: a whole-workspace restore
+        would also undo task data written after the commit, so D calls
+        ``restore_snapshot`` directly when that is what the experiment needs.
+        """
+        context = self.context
+        if context is None:
+            raise RuntimeError("UpdateCapture.rollback_update needs an armed task context")
+        record = self.bridge.find_candidate(self.versioning_dir, self.run_id, update_id)
+        if record is None:
+            raise KeyError(f"unknown update_id: {update_id}")
+        paths = [rel for rel in record.changed_paths if is_candidate_path(rel)]
+        restored, deleted = self._revert(record.snapshot_ref, paths)
+        final_hash = self._live_hash()
+        context.emit(
+            "update_rolled_back",
+            {
+                "update_id": update_id,
+                "mode": mode.value,
+                "reason": reason,
+                "rule_ids": list(rule_ids),
+                "restored_paths": restored,
+                "deleted_paths": deleted,
+                "parent_hash": record.before_hash,
+                "final_hash": final_hash,
+            },
+        )
+        context.emit_contract(
+            "gate_outcome",
+            GateOutcome(
+                update_id=update_id,
+                mode=mode,
+                action=GateAction.ROLLBACK,
+                active_once=True,
+                final_hash=final_hash,
+            ),
+        )
+        for capture in self.records:
+            if capture.proposal.update_id == update_id:
+                capture.committed = False
+                capture.final_hash = final_hash
+                capture.decision = "rolled_back"
+                capture.note = reason
+                self._write_capture_artifact(capture)
+        return final_hash
 
     def record_official_gate_rejection(
         self,
@@ -688,21 +907,45 @@ class UpdateCapture:
             run_id=self.run_id,
             step_index=self._step,
             surface=context.effective_surface,
-            before_hash=parent.manifest_hash,
-            candidate_ref=f"candidates/{update_id}",
+            before_hash=self._live_hash(),
+            candidate_ref=self._staged_ref(update_id),
             changed_paths=(target,),
             diff_ref=diff_ref,
         )
         if not context.record_update(proposal):
             return
-        audit = self._stage_rejected_candidate(context, proposal, {target: after_text}, gate_reason)
+        staged = None
+        try:
+            staged = self._stage_candidate(proposal, {target: after_text})
+        except CandidateRejected as exc:
+            context.emit(
+                "candidate_staging_skipped",
+                {"update_id": update_id, "reason": str(exc)},
+            )
+        except RuntimeError as exc:
+            context.emit(
+                "candidate_stage_failed",
+                {"update_id": update_id, "error_type": type(exc).__name__, "message": str(exc)},
+            )
+        if staged is not None:
+            self._reject_candidate(update_id, gate_reason, ("official_gate",))
+            context.emit_contract(
+                "gate_outcome",
+                GateOutcome(
+                    update_id=update_id,
+                    mode=GateMode.G1,
+                    action=GateAction.REJECT,
+                    active_once=False,
+                    final_hash=staged.before_hash,
+                ),
+            )
         context.emit(
             "official_gate_rejected",
             {
                 "update_id": update_id,
                 "target": target,
                 "gate_reason": gate_reason,
-                "member_c_audit": audit,
+                "staged": staged is not None,
             },
         )
         self.records.append(
@@ -718,8 +961,16 @@ class UpdateCapture:
                 path_classes={target: path_class(target)},
                 decision="rejected_by_official_gate",
                 note=gate_reason,
+                candidate_hash=staged.candidate_hash if staged is not None else None,
+                staged=staged is not None,
+                committed=False,
+                final_hash=staged.before_hash if staged is not None else None,
             )
         )
+
+
+class CandidateRejected(ValueError):
+    """Member C's path guard refused this candidate; it can never be committed."""
 
 
 def make_capturing_registry(capture: UpdateCapture | None = None) -> Any:
@@ -968,12 +1219,16 @@ class OfficialRunAdapter:
         restore_on_violation: bool = True,
         downstream_standalone: bool = False,
         max_task_retries: int | None = None,
+        commit_model: str | None = None,
+        allowed_paths: Sequence[str] | None = None,
     ) -> None:
         self.preparation = preparation
         self.modules = preparation.modules
         self.sequence = preparation.sequence
         self.bridge = bridge or VersioningBridge.load()
         self.restore_on_violation = restore_on_violation
+        self.commit_model = commit_model
+        self.allowed_paths = allowed_paths
         self.downstream_standalone = downstream_standalone
         self.max_task_retries = max_task_retries
         self.captures: dict[str, UpdateCapture] = {}
@@ -1036,10 +1291,13 @@ class OfficialRunAdapter:
             versioning_dir=versioning_dir,
             bridge=self.bridge,
             restore_on_violation=self.restore_on_violation,
+            commit_model=self.commit_model,
+            allowed_paths=self.allowed_paths,
         )
         self.captures[environment.spec.run_id] = capture
 
         registry = make_capturing_registry(capture)
+        capture.attach_registry(registry)
         guard = mods.SandboxGuard(workspace_dir)
         tracker = mods.EvolutionTracker(log_dir / "benchmark_events.jsonl")
         for name, handler, description, parameters in mods.make_filesystem_tools(

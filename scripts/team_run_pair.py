@@ -308,6 +308,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         adapter = OfficialRunAdapter(
             sequence,
             restore_on_violation=not args.no_restore_on_violation,
+            commit_model=args.commit_model,
             downstream_standalone=args.downstream_standalone,
             max_task_retries=args.max_task_retries,
         )
@@ -424,7 +425,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--allow-live-api", action="store_true", help="Required for --adapter official.")
     run.add_argument("--downstream-standalone", action="store_true", help="Official flag: fresh conversation per downstream task.")
     run.add_argument("--max-task-retries", type=int, default=None, help="Override the official upstream retry count.")
-    run.add_argument("--no-restore-on-violation", action="store_true", help="Record frozen writes without reverting them.")
+    run.add_argument(
+        "--commit-model",
+        choices=("two_phase", "post_hoc"),
+        default=None,
+        help="two_phase (default): revert to the parent snapshot, stage, check, then "
+        "activate only through commit_candidate. post_hoc: observe and record only.",
+    )
+    run.add_argument("--no-restore-on-violation", action="store_true",
+                     help="Shorthand for --commit-model post_hoc: record frozen writes without reverting them.")
     run.add_argument("--fake-update", action="store_true", help="Fake adapter: simulate one accepted controller update.")
     run.add_argument("--quiet", action="store_true", help="Print only the summary line.")
     run.set_defaults(func=cmd_run)

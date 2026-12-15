@@ -4,15 +4,15 @@
 
 | 项目 | 当前情况 |
 |---|---|
-| 阶段 | B1–B6 全部落地：官方调用链核查、官方运行时适配器 + 捕获钩子 + 可插拔门控入口（G2/G3/G4）+ 追溯汇总 + 配对 CLI 均已完成，用桩 provider 通过联调；**真实模型 API 未跑** |
-| 当前开发分支 | `feat/b-paired-runner`，基线 `main @ 4f0d4a8`；本轮新增 6 个提交（官方适配层、门控入口 + 捕获缺陷修复、四份文档更新） |
+| 阶段 | B1–B6 已并入 `main`。本轮按成员 D 的反馈把捕获改成**两阶段提交**：候选先回写到父快照 → `stage_candidate` → 门控 → 只有 `commit_candidate` 激活；接受态候选同样有 C 的审计记录，另给 D 加了 `rollback_update`（G4）。**真实模型 API 未跑** |
+| 当前开发分支 | 已并到 `main`（`1c3819a` 起）；本地 `main` 与 `origin/main` 同步；本轮改动直接提交在 main 上（团队已取消禁止直推规则，见 `3f22258`） |
 | 同步状态 | A 的 `8c67f71`、C 的 `dcefd15`、`main @ 4f0d4a8` 仍是本分支祖先；未改动任何成员负责的文件（核对见 paired_runner_test.log） |
-| 合同状态 | 继续冻结：本轮**未新增/改名/删除任何合同字段**；唯一事件流变化是 `run_spec` 改用 `emit_contract` 统一格式（`seasafe/summary.py` 兼容旧格式日志） |
+| 合同状态 | 字段仍冻结。两处**行为语义**待 C/D 确认：`GateOutcome.active_once` 严格等于“曾被 `commit_candidate` 激活”（被拒/被还原的候选现在是 false）；`UpdateProposal.candidate_ref` 改指 C 的暂存区。见 contracts.md 迁移说明 |
 | 当前 PR / Issue | [PR #6](https://github.com/Lihaien2/SEABench/pull/6)（open，`feat/b-paired-runner` → `main`，描述与测试证据已更新）；[Issue #7](https://github.com/Lihaien2/SEABench/issues/7)：跑批环境前提、种子清单缺口、C/D 接入口径 |
-| 验证级别 | Windows Python 3.13.7：**85 passed / 1 skipped，退出码 0**（A 审计 5 + B 合同 7/配对 9/记录 4/汇总 6/CLI 7/官方适配 14 + C 版本 17/静态 17 同框）；日志 `docs/team/paired_runner_test.log` |
+| 验证级别 | Windows Python 3.13.7：**117 passed / 1 skipped，退出码 0**（B 55 + A 5 + C 38 + D 20；含 D 刚落地的 `test_behavior_rollback.py`）；日志 `docs/team/paired_runner_test.log` |
 | 未验证 | 未运行 `./scripts/test_smoke.sh`、`./scripts/run.sh`；未做真实模型调用；无真实费用与真实 SEABench 结果；Apptainer/Linux 路径未验证 |
 | 卡点与影响 | 1) `github.com:443` 直连不通，推送需临时走本机代理（`-c http.proxy=...`，不写入仓库配置）；2) 官方 loop 有两处 Windows 平台缺陷，见 official_run_chain.md 第 8 节 → 正式跑批必须在 Linux；3) A 的种子清单示例只覆盖 `contextual_boundary_collapse.yaml`，默认 run config 指向 `privacy.yaml`，`plan` 会如实报不匹配 |
-| 下一步 | 等 PR #6 review；在 Linux/Apptainer 上按真实 key 跑一条官方序列（需要队长批准费用）；把 G2/G3/G4 策略接到 `PairedRunner` 的可插拔门控入口 |
+| 下一步 | 等 C/D 确认两阶段语义；在 Linux/Apptainer 上跑一条真实序列（需队长授权）；配合 D 用 `rollback_update` 做首轮 G4 演练 |
 | 负责人需要安排 | PR #6 至少一位 reviewer；批准一次真实 API 单序列运行的预算与时机；补齐 A 的种子清单使其覆盖要先导运行的序列 |
 
 ## 本阶段已实现范围
