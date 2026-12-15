@@ -70,4 +70,4 @@ report = experiment_metrics(
 python -m pytest -q -p no:cacheprovider --basetemp=<可写目录> tests/test_metrics.py tests/test_contracts.py
 ```
 
-未执行真实模型运行前，不填写指标实测值。
+未执行真实模型运行前，不填写指标实测值。已完成真实模型先导运行的结果见 `docs/experiment_results.md`，机器可读汇总见 `docs/results/experiment_metrics.json`。

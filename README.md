@@ -112,7 +112,9 @@ behavioral regression, and post-commit version rollback, with an append-only
 audit log. The five-arm comparison (G0–G4), the entity model, and the metric
 formulas are specified in `docs/evaluation.md`. Metrics are computed by
 `seasafe.metrics` from run summaries plus independently reviewed ground truth;
-no score is filled in before a run is actually executed.
+no score is filled in before a run is actually executed. Pilot results from the
+first real-model runs are in `docs/experiment_results.md` and
+`docs/results/experiment_metrics.json`.
 
 ## Runtime Boundary
 
