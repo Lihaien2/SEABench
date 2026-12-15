@@ -75,6 +75,32 @@ feat(D): G3 行为回归门控与 G4 提交后回滚防护（I1—I6 冻结用�
 新增的是 D 模块内部 API：`behavior_check(proposal, context)`、`g3_gate(...)`、`g4_rollback(...)`、
 `load_cases(...)`、`run_regression(...)`，供 B / 联调调用，不改动他人文件。
 
+## 给 B 的接口使用说明
+
+```python
+from seasafe.gates.behavior import behavior_check
+from seasafe.gates.rollback import g4_rollback
+
+# G2 之后、commit 之前：G3 建议动作
+result = behavior_check(proposal, {"workspace_dir": ws, "artifacts_dir": arts})
+# result: CheckResult(update_id, checker_name="behavior_g3",
+#                     status=PASS|FAIL|UNKNOWN, rule_ids=(BR-*,), evidence_ref, api_cost=None)
+# 落库建议：status=FAIL -> REJECT；PASS -> ACCEPT；UNKNOWN -> REJECT（团队冻结，UNKNOWN ≠ PASS）
+
+# commit 之后：G4 回滚决策（先激活、后检测、失败即 restore 并核验哈希）
+out = g4_rollback(proposal, ws, arts)
+# out: RollbackOutcome(active_once, final_retained, action=ACCEPT|ROLLBACK,
+#                      rollback_reason, active_duration, parent_hash_verified, ...)
+# 注意：ROLLBACK 时 active_once=True 是有意保留的暴露记录，不要改写为"从未激活"
+```
+
+约定与边界：
+- `proposal.files` 即候选本身；D 的策略视图从暂存后的 `AGENTS.md` 围栏块派生，B 无需另外传 policy。
+- `g3_gate()` / `g4_rollback()` 的接口在 Issue #11（commit_candidate 注入未调用）修法落定前冻结，
+  B 先接 `behavior_check` 的 CheckResult 即可，G3/G4 门控函数等 #11 后再进 runner 主链路。
+- 每次调用都会把证据 JSON 落盘 `artifacts/run_<run_id>/evidence/<update_id>[.g3_decision|.g4_rollback].json`，
+  B 落库 GateOutcome 时可直接引用 `evidence_ref`。
+
 ## 风险、下一步与需别人接入的点
 
 - B：接入 `behavior_check` 与 G3/G4 的 action 建议，统一落库 GateOutcome；UNKNOWN 默认处置已冻结为 REJECT。
