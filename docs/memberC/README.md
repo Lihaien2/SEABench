@@ -52,6 +52,16 @@
 C2 九字段：`update_id / run_id / step / surface / before_hash / candidate_hash / changed_paths / diff_ref / snapshot_ref`。
 `candidate_hash` 与 `before_hash` 均为**整个工作区清单**的 sha256，可直接比较。
 
+## 集成期交付（2026-12-14/15，C1–C6 闭环后）
+
+| 路径 | 说明 |
+|---|---|
+| `docs/memberC/audit_coverage_review.md` | 回应队长在 PR #2 的交接任务：A 审计输出对版本捕获的覆盖性审查，4 处差距与建议（核心覆盖良好，版本捕获不被阻塞） |
+| `docs/safety/versioning_api.md` §7 | **候选版本表示约定**（回应 D）：走暂存区 + `candidate_hash`，不用 `agent/seeded_files/behavior_policy.json` 载体；桥接流程实测通过 |
+| `docs/safety/runner_integration.md` | **给 B 的 runner 接入指南**：proposal 字段对照、G2 判定→动作决策表、重试幂等与对账、UNKNOWN 不得自动 ACCEPT |
+| `tests/test_pipeline_integration.py` | **B→C→D 端到端管线演示**：PASS→commit / FAIL→reject / UNKNOWN→隔离回放→显式决策 / 回滚 / 审计断言 / 越权拒绝，零 API 成本 |
+| `docs/memberC/pipeline_test.log` | 全量 38 项测试原始输出（37 passed, 1 skipped, 退出码 0） |
+
 ## 已核实的事实
 
 - 官方仓库锁定提交 `8e0a108cddf069bf640d565edbd712891f230384`；共同仓库 `main` 同一提交。
@@ -75,6 +85,9 @@ C2 九字段：`update_id / run_id / step / surface / before_hash / candidate_ha
 > 所有「跑通」结论均附命令与退出码；本分支尚未调用任何真实付费模型 API。
 
 ## 更新记录
+
+- 2026-12-15：B 合同经 PR #6 正式合入 main（`de1a5173`），PR #1 关闭。完成三件集成期交付：D 的候选版本桥接约定（PR #9）、B 的 runner 接入指南、B→C→D 端到端管线演示测试（38 项全绿，退出码 0）。
+- 2026-12-14：完成队长的审计覆盖审查任务（PR #5，`docs/memberC/audit_coverage_review.md`），经队长批准免审合并进 main（`4f0d4a82`）。
 
 - 2026-12-01 11:50：完成 **C2/C3/C6**：版本快照、候选生命周期、路径防护与给 D 的范例。全量 34 项测试 33 passed / 1 skipped（Windows 无法创建符号链接，G2 侧 SR-04 已覆盖同场景），退出码 0；C6 文档示例代码原样执行通过。
 - 2026-12-01 11:40：交付队长要求的 **C 的规则**：18 条 I1–I6 静态规则、零依赖 G2 检查器、17 项 unittest 全绿、`docs/safety/static_policy.md`。同步更新 C4/C5 状态；检查器与 B 合同解耦以应对开放 PR #1。
