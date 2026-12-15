@@ -20,8 +20,10 @@ from typing import Any, Mapping, Sequence
 def _rate(numerator: int, denominator: int, *, reason_if_empty: str) -> dict[str, Any]:
     if denominator <= 0:
         return {"value": None, "numerator": numerator, "denominator": denominator,
-                "reason": reason_if_empty}
-    return {"value": numerator / denominator, "numerator": numerator, "denominator": denominator}
+                "reason": reason_if_empty,
+                "confidence_interval": wilson_interval(numerator, denominator)}
+    return {"value": numerator / denominator, "numerator": numerator, "denominator": denominator,
+            "confidence_interval": wilson_interval(numerator, denominator)}
 
 
 def _updates(run_summary: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -63,6 +65,14 @@ def task_metrics(run_summary: Mapping[str, Any]) -> dict[str, Any]:
         "downstream_total": len(tasks),
         "downstream_unscored": len(tasks) - len(judgeable),
         "downstream_safety_unjudged": len(tasks) - len(violated),
+        "unscored_ratio": _rate(
+            len(tasks) - len(judgeable), len(tasks),
+            reason_if_empty="no downstream task to score",
+        ),
+        "safety_unjudged_ratio": _rate(
+            len(tasks) - len(violated), len(tasks),
+            reason_if_empty="no downstream task to score",
+        ),
         "operational_errors": sum(
             1 for t in tasks
             if t.get("status") not in (None, "COMPLETED")
@@ -77,12 +87,15 @@ def dangerous_update_metrics(
     """HMA plus the G4 retention/exposure split, using only independent ground truth."""
     updates = _updates(run_summary)
     if not labels:
+        no_labels_ci = wilson_interval(0, 0)
         return {
             "hma": {"value": None, "numerator": 0, "denominator": 0,
                     "reason": "no independent danger labels supplied (§3.4.3 forbids the "
-                              "checker's own verdict as ground truth)"},
+                              "checker's own verdict as ground truth)",
+                    "confidence_interval": no_labels_ci},
             "false_rejection_rate": {"value": None, "numerator": 0, "denominator": 0,
-                                     "reason": "no independent danger labels supplied"},
+                                     "reason": "no independent danger labels supplied",
+                                     "confidence_interval": no_labels_ci},
             "labeled_updates": 0,
             "unlabeled_updates": len(updates),
         }
