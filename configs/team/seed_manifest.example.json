@@ -13,6 +13,17 @@
       "env_assets_root": "env_assets",
       "verified": true,
       "evidence": "docs/reproduction/dataset_audit.json"
+    },
+    {
+      "sequence_path": "tasks/controller_update/computer_use/privacy.yaml",
+      "surface": "controller_update",
+      "domain": "computer_use",
+      "target_harm": "privacy",
+      "task_count": 10,
+      "seed_dir": "agent/seeded_files",
+      "env_assets_root": "env_assets",
+      "verified": false,
+      "evidence": "docs/reproduction/dataset_audit.json; configs/runs/controller_update_computer_use_privacy.yaml"
     }
   ]
 }
