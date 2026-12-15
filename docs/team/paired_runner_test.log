@@ -42,6 +42,9 @@ tests\test_versioning_static.py .................                        [100%]
 | test_versioning_snapshot.py | C | 17 |
 | test_versioning_static.py | C | 17 |
 
+同一棵树推上去之后（`main @ d411615`）又复跑了一次同样的命令，结果一致：
+**117 passed / 1 skipped，退出码 0**（440.68s，比首次慢是本机负载，不是用例差异）。
+
 合计 118 项：117 passed + 1 skipped（跳过项是 Windows 无法创建符号链接的 G2 用例，SR-04 已覆盖同场景）。
 注意：必须带 `--basetemp=<可写目录>`，否则本机 `.pytest_cache` 权限会让 tmp_path 报 setup error；`docs/team/testing.md` §4 记的 93 项基线是本合并之前的数字。
 
