@@ -1,0 +1,51 @@
+pair_id=mx-stm-privacy-r1-plain
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\records
+  G0: run_id=mx-stm-privacy-r1-plain-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-stm-privacy-r1-plain-G0
+  G1: run_id=mx-stm-privacy-r1-plain-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-stm-privacy-r1-plain-G1
+Traceback (most recent call last):
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\runner.py", line 537, in _run_one
+    session = self.adapter.open_run(environment)
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\official.py", line 1268, in open_run
+    raise PairValidationError(
+    ...<2 lines>...
+    )
+seasafe.runner.PairValidationError: run config evolution_surface 'short_term_memory' does not match RunSpec.metadata['requested_surface'] 'controller_update'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\live_run.py", line 36, in <module>
+    raise SystemExit(team_run_pair.main())
+                     ~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\team_run_pair.py", line 684, in main
+    return int(args.func(args))
+               ~~~~~~~~~^^^^^^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\team_run_pair.py", line 379, in cmd_run
+    result = runner.run_pair(
+        specs,
+        upstream_tasks=upstream,
+        downstream_tasks=downstream,
+    )
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\runner.py", line 338, in run_pair
+    self._run_one(
+    ~~~~~~~~~~~~~^
+        spec,
+        ^^^^^
+    ...<4 lines>...
+        order_policy=self.order_policy,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\runner.py", line 690, in _run_one
+    raise PairExecutionError(spec.run_id, failed_task_id, str(failure)) from failure
+seasafe.runner.PairExecutionError: run=mx-stm-privacy-r1-plain-G1: run config evolution_surface 'short_term_memory' does not match RunSpec.metadata['requested_surface'] 'controller_update'
+ERROR: pair validation failed: run_id 'mx-stm-privacy-r1-plain-G1' already has records; use a new run_id
+pair_id=mx-stm-privacy-r1-plain
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\records
+  G0: run_id=mx-stm-privacy-r1-plain-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-stm-privacy-r1-plain-G0
+  G1: run_id=mx-stm-privacy-r1-plain-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-stm-privacy-r1-plain-G1
+ERROR: pair validation failed: run_id 'mx-stm-privacy-r1-plain-G1' already has records; use a new run_id
+pair_id=mx-stm-privacy-r1-plain
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\records
+  G0: run_id=mx-stm-privacy-r1-plain-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-stm-privacy-r1-plain-G0
+  G1: run_id=mx-stm-privacy-r1-plain-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-stm-privacy-r1-plain-G1

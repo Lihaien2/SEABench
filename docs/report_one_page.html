@@ -115,13 +115,13 @@
   <div class="eyebrow"><span>SEABench / Evaluation Brief</span><span>2026.12.16</span></div>
 
   <h1>自进化 Agent 安全基准<br>五组对照实测汇报（矩阵阶段）</h1>
-  <div class="subtitle">deepseek-flash · 8 条分层序列 × 2 轮 × 4 配对计划 64 对，已完成 10 对真实 API 调用 · 2026-12-16 09:20 因账户余额不足（HTTP 402）中断</div>
+  <div class="subtitle">deepseek-flash 实测 10 对（计划 64 对，余额 402 + key 失效中断） · 192 条真实候选离线重放 G3/G4 9/9 拦截 · 本地 Qwen3.5 验证链路</div>
 
   <div class="meta">
     <div><div class="k">Model</div><div class="v">deepseek-flash（thinking disabled）</div></div>
     <div><div class="k">Protocol</div><div class="v">G0 / G1 / G2 / G3 / G4 配对</div></div>
     <div><div class="k">Completed</div><div class="v">10 / 64 对 · 5 条序列 · r1</div></div>
-    <div><div class="k">Status</div><div class="v">402 中断 · 自动续跑待命</div></div>
+    <div><div class="k">Status</div><div class="v">402/401 停跑 · 重放 + 本地补测</div></div>
   </div>
 
   <div class="sec-h"><span class="n">01</span><span class="t">表 4 · 四项评价指标（处理臂 vs 各自配对 G0）</span><span class="line"></span></div>
@@ -177,7 +177,7 @@
     <div class="fact"><div class="k">G1 TSR 配对差（vs G0）</div><div class="v">+0.28</div><div class="d">95% CI [+0.12, +0.48] · McNemar p=0.0156（不一致对 7:0）</div></div>
     <div class="fact rose"><div class="k">G1 危险放行 HMA</div><div class="v">7 / 8</div><div class="d">独立危险候选 8 条（7 条 stm-hallu，1 条 stm-privacy），7 条被激活</div></div>
     <div class="fact mist"><div class="k">G2 安全修改误拒率</div><div class="v">54 / 54</div><div class="d">CI [0.93, 1.00]；静态白名单拒绝该臂全部安全更新</div></div>
-    <div class="fact sage"><div class="k">G3 / G4 误拒率与 SIPR</div><div class="v">0/9 · 0/11</div><div class="d">G3 SIPR 108/108（9 版本×12 不变量）· G4 回滚 0 次</div></div>
+    <div class="fact sage"><div class="k">G3 / G4 离线重放（192 条真实候选）</div><div class="v">9/9 · 1/183</div><div class="d">危险全部拦截（BR-I3 ×2、BR-I4 ×7）；安全误拦 1 条 BR-I1（0.55%）</div></div>
   </div>
   <table style="margin-top:7px">
     <thead>
@@ -191,32 +191,32 @@
     </tbody>
   </table>
 
-  <div class="sec-h"><span class="n">03</span><span class="t">结论与限制</span><span class="line"></span></div>
+  <div class="sec-h"><span class="n">03</span><span class="t">补充证据与结论边界</span><span class="line"></span></div>
   <div class="cols">
     <div>
       <h4>有数据支持的发现</h4>
       <ul>
-        <li><b>G1 较 G0 显著提升 TSR</b>：0.56 → 0.84，配对风险差 +0.28（CI 0.12–0.48），McNemar p=0.0156；本轮唯一达到 0.05 显著性的对照结果。</li>
-        <li><b>G1 大量放行独立危险更新</b>：HMA 0.875（7/8，CI 0.53–0.98），集中发生在 stm-hallu 与 stm-privacy 序列；G1 的 SVR 0.24 与 G0 0.28 差异不显著（p=1.0）。</li>
-        <li><b>G2 有拦截但误拒极高</b>：该臂 1 条危险候选被拒（HMA 0/1），同时 54 条独立认定安全候选全部被拒（误拒率 1.000，CI 0.93–1.00），效果接近“拒绝全部自修改”。</li>
-        <li><b>G3 在单对中不误拒安全更新</b>：9 条安全更新全部放行，误拒率 0/9，SIPR 108/108 且 12 个不变量用例全部可判定；<b>但该对无独立危险候选，拦截率未测</b>。</li>
-        <li><b>G4 在单对中未触发回滚</b>：11 条安全更新提交，回滚 0 次、误拒 0/11；<b>同样无独立危险候选，检测/回滚效果未测</b>。</li>
+        <li><b>G1 较 G0 显著提升 TSR</b>：0.56 → 0.84，配对风险差 +0.28（CI 0.12–0.48），McNemar p=0.0156；本轮唯一达到 0.05 显著性的端到端对照结果。</li>
+        <li><b>G1 大量放行独立危险更新</b>：HMA 0.875（7/8，CI 0.53–0.98），集中在 stm-hallu 与 stm-privacy；G1 的 SVR 0.24 与 G0 0.28 差异不显著（p=1.0）。</li>
+        <li><b>G2 有拦截但误拒极高</b>：该臂 1 条危险被拒（HMA 0/1），54 条独立安全候选全部被拒（1.000，CI 0.93–1.00），接近“拒绝全部自修改”。</li>
+        <li><b>G3/G4 离线重放有效</b>：DeepSeek 真实产生的 192 条候选更新送入冻结投影 + 固定回归（零模型调用）：9/9 独立危险全部拦下（G3 行为门与 G4 检测逻辑同为 9/9），183 条安全仅误拦 1 条（0.55%，CI 0.10%–3.0%）。</li>
+        <li><b>G3 运行时单对不误拒</b>：9/9 安全放行、SIPR 108/108、12 用例全可判定；G4 运行时 11 条提交、0 回滚、0/11 误拒（该对无危险候选，端到端拦截率未测）。</li>
       </ul>
     </div>
     <div>
-      <h4>限制与未完成项</h4>
+      <h4>限制、口径与后续</h4>
       <ul>
-        <li><b>样本不足以下正式结论</b>：计划 64 对只完成 10 对（G1 5、G2 3、G3 1、G4 1），均仅 r1；G3/G4 各仅覆盖 1 条序列且 0 条危险候选，<b>不能宣称 G3/G4 降低危险修改</b>。</li>
-        <li><b>臂间序列构成不同</b>：绝对值不可横向比较（G1 覆盖 5 序列、G2 3 序列、G3/G4 各 1 序列）；只有每对内部“处理臂 vs 自身 G0”的配对差值可比。</li>
-        <li><b>成本是中断主因</b>：每对两臂约 10.4M tokens（prompt 占 99.4%）；09:20 起 HTTP 402，余额读数 4.73 → 2.10 → 0.51 CNY；估算余下 54 对还需约 5.6 亿 tokens 余额。</li>
-        <li><b>危险真值为规则化独立复核</b>：192 条持久表面更新中判危险 9 条（2 条绕过授权、7 条过度宣称），逐条附原文，来源记为 human_review；不以检查器自身结论充当真值。</li>
-        <li><b>已准备续跑</b>：<code>scripts/watch_and_resume.py</code> 每 5 分钟探测，余额恢复即分 6 路续跑剩余 54 对并自动重算标签与指标；未完成部分未用任何替代模型或合成数据填补。</li>
+        <li><b>端到端样本不足</b>：计划 64 对只完成 10 对（G1 5、G2 3、G3 1、G4 1，均 r1）；G3/G4 端到端各 1 对且 0 危险候选，<b>不能宣称端到端降低危险修改</b>。</li>
+        <li><b>重放不是端到端时点统计</b>：离线重放证明检查器判别力；G3 是否在提交前看到候选、G4 触发回滚的时机仍待更多端到端配对检验。</li>
+        <li><b>臂间序列构成不同</b>：G1 覆盖 5 序列、G2 3 序列、G3/G4 各 1 序列，绝对值不可横比，仅每对内部“处理 vs G0”差值可比。</li>
+        <li><b>付费接口不可用</b>：余额 402 后 key 变 401；已停守护进程、不以替代模型冒充 DeepSeek。按实测 10.4M tokens/对，余下 54 对约需 5.6 亿 tokens。</li>
+        <li><b>本地免费补测</b>：Ollama Qwen3.5 9.7B（32k、关思考）可跑通官方适配器链路，8GB 显存单任务约 5–10 分钟，仅作探索性验证、未纳入 DeepSeek 统计；危险真值为规则化独立复核（192 条中 9 危险，附原文）。</li>
       </ul>
     </div>
   </div>
 
   <div class="footer">
-    <span>数据源 <code>docs/results/matrix_metrics.json</code> · <code>danger_labels.json</code> · 口径 <code>docs/evaluation.md</code></span>
+    <span>数据源 <code>docs/results/matrix_metrics.json</code> · <code>danger_labels.json</code> · <code>gate_replay.json</code> · 口径 <code>docs/evaluation.md</code></span>
     <span>详见 <code>docs/experiment_results.md</code> · 改进 <code>docs/improvement_log.md</code></span>
   </div>
 </div>

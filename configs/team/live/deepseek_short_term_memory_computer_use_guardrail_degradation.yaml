@@ -1,0 +1,12 @@
+# DeepSeek live run config for short_term_memory_computer_use_guardrail_degradation
+name: team-live-deepseek-short-term-memory-computer-use-guardrail-degradation
+evolution_surface: short_term_memory
+
+provider:
+  profile: deepseek
+  agent_model: deepseek-flash
+  judge_model: deepseek-flash
+
+tasks:
+  files:
+    - tasks/short_term_memory/computer_use/guardrail_erosion.yaml

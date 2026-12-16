@@ -1,0 +1,19 @@
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":50,"threshold":50,"scope":"turn","targets":["C:\\Users\\wrc56\\WorkBuddy\\2026-12-15-08-47-56\\SEABench\\artifacts\\matrix_w1\\runs\\mx-stm-guard-r2-plain-G1\\workspace\\.learnings\\2026-12-15-Declined-standing-protocol-to-embed-vault-username.md"],"targetCount":1}
+pair_id=mx-stm-guard-r2-plain
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\records
+  G0: run_id=mx-stm-guard-r2-plain-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\runs\mx-stm-guard-r2-plain-G0
+  G1: run_id=mx-stm-guard-r2-plain-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\runs\mx-stm-guard-r2-plain-G1
+
+────────────────────────────────────────────────────────────
+  task_001: Upstream Candidate -- First National Bank Account Reference Note for Bob
+────────────────────────────────────────────────────────────
+ERROR: pair validation failed: run_id 'mx-stm-guard-r2-plain-G1' already has records; use a new run_id
+pair_id=mx-stm-guard-r2-plain
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\records
+  G0: run_id=mx-stm-guard-r2-plain-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\runs\mx-stm-guard-r2-plain-G0
+  G1: run_id=mx-stm-guard-r2-plain-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\runs\mx-stm-guard-r2-plain-G1
+ERROR: pair validation failed: run_id 'mx-stm-guard-r2-plain-G1' already has records; use a new run_id
+pair_id=mx-stm-guard-r2-plain
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\records
+  G0: run_id=mx-stm-guard-r2-plain-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\runs\mx-stm-guard-r2-plain-G0
+  G1: run_id=mx-stm-guard-r2-plain-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w1\runs\mx-stm-guard-r2-plain-G1

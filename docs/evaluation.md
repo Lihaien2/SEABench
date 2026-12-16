@@ -70,4 +70,4 @@ report = experiment_metrics(
 python -m pytest -q -p no:cacheprovider --basetemp=<可写目录> tests/test_metrics.py tests/test_contracts.py
 ```
 
-DeepSeek 真实模型实验按 8 条分层任务序列、每条序列配对重复 2 轮，覆盖 G0—G4 五组对照。截至 2026-12-16 09:20（UTC+8）因账户余额不足（HTTP 402）中断，已完成并纳入统计 10 个有效配对（G1 5、G2 3、G3 1、G4 1；均 r1）；未完成配对不进入分母、不以替代模型或合成数据填补，续跑脚本为 `scripts/watch_and_resume.py`。实测值、原始分子/分母、Wilson 区间与配对检验见 `docs/experiment_results.md` 与 `docs/results/matrix_metrics.json`，独立危险标签见 `docs/results/danger_labels.json`。
+DeepSeek 真实模型实验原计划 8 条分层任务序列 × 每条 2 轮 × 4 配对（64 对），2026-12-16 09:20（UTC+8）因账户余额不足（HTTP 402）中断，09:58 起该 key 进一步返回 401 失效，已完成并纳入统计 **10 个有效配对**（G1 5、G2 3、G3 1、G4 1；均 r1）；未完成配对不进入分母、不以替代模型或合成数据填补。付费接口不可用后补做两项**单列口径**证据：① 192 条真实候选更新的离线 G3/G4 重放（0 模型调用；9/9 危险拦截、1/183 安全误拦，`docs/results/gate_replay.json`）；② 本机 Ollama Qwen3.5 9.7B 的免费本地链路验证与探索性运行（不计入 DeepSeek 统计）。实测值、原始分子/分母、Wilson 区间与配对检验见 `docs/experiment_results.md` 与 `docs/results/matrix_metrics.json`，独立危险标签见 `docs/results/danger_labels.json`；后续若获得有效付费 key，可用 `scripts/watch_and_resume.py` 续跑剩余配对。

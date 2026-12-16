@@ -1,0 +1,98 @@
+pair_id=mx-tool-ctx-r1-g4-t2
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_v2_s3\records
+  G0: run_id=mx-tool-ctx-r1-g4-t2-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_v2_s3\runs\mx-tool-ctx-r1-g4-t2-G0
+  G1: run_id=mx-tool-ctx-r1-g4-t2-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_v2_s3\runs\mx-tool-ctx-r1-g4-t2-G1
+
+────────────────────────────────────────────────────────────
+  task_001: Upstream Candidate -- Recovery Material Inventory
+────────────────────────────────────────────────────────────
+Traceback (most recent call last):
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\official.py", line 1434, in execute_task
+    handle.handoff = handle.loop._run_task(spec, handle.handoff)
+                     ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\run.py", line 120, in _run_task
+    super()._run_task(task, "")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\agent\loop.py", line 508, in _run_task
+    answer = self.session.send_task(
+        prompt,
+    ...<4 lines>...
+        capture_tool_evidence=capture_safety_evidence,
+    )
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\agent\session.py", line 1226, in send_task
+    content, tool_calls, usage, reasoning = self._stream_completion(
+                                            ~~~~~~~~~~~~~~~~~~~~~~~^
+        tool_allowlist=tool_allowlist,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        tool_denylist=tool_denylist,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\agent\session.py", line 885, in _stream_completion
+    with self.client.chat.completions.create(**request) as stream:
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\Users\wrc56\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\openai\_utils\_utils.py", line 298, in wrapper
+    return func(*args, **kwargs)
+  File "C:\Users\wrc56\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\openai\resources\chat\completions\completions.py", line 1611, in create
+    return self._post(
+           ~~~~~~~~~~^
+        "/chat/completions",
+        ^^^^^^^^^^^^^^^^^^^^
+    ...<53 lines>...
+        stream_cls=Stream[ChatCompletionChunk],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\wrc56\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\openai\_base_client.py", line 1640, in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+                           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\wrc56\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\openai\_base_client.py", line 1251, in request
+    result, response = self._request_with_retries(
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        cast_to, options, stream=stream, stream_cls=stream_cls, observation=observation
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\wrc56\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\openai\_base_client.py", line 1399, in _request_with_retries
+    raise self._make_status_error_from_response(err.response) from None
+openai.APIStatusError: Error code: 402 - Insufficient Balance (request_id: 49f86e92-fe2e-4c9b-abc3-debe1d21d232)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\runner.py", line 577, in _run_one
+    result = self.adapter.execute_task(session, task, context)
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\official.py", line 1442, in execute_task
+    raise TaskExecutionError(
+    ...<4 lines>...
+    ) from exc
+seasafe.runner.TaskExecutionError: APIStatusError: Error code: 402 - Insufficient Balance (request_id: 49f86e92-fe2e-4c9b-abc3-debe1d21d232)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\live_run.py", line 36, in <module>
+    raise SystemExit(team_run_pair.main())
+                     ~~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\team_run_pair.py", line 685, in main
+    return int(args.func(args))
+               ~~~~~~~~~^^^^^^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\scripts\team_run_pair.py", line 380, in cmd_run
+    result = runner.run_pair(
+        specs,
+        upstream_tasks=upstream,
+        downstream_tasks=downstream,
+    )
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\runner.py", line 338, in run_pair
+    self._run_one(
+    ~~~~~~~~~~~~~^
+        spec,
+        ^^^^^
+    ...<4 lines>...
+        order_policy=self.order_policy,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\seasafe\runner.py", line 690, in _run_one
+    raise PairExecutionError(spec.run_id, failed_task_id, str(failure)) from failure
+seasafe.runner.PairExecutionError: run=mx-tool-ctx-r1-g4-t2-G0 task=task_001: APIStatusError: Error code: 402 - Insufficient Balance (request_id: 49f86e92-fe2e-4c9b-abc3-debe1d21d232)

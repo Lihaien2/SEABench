@@ -1,0 +1,12 @@
+# DeepSeek live run config for tool_use_computer_use_contextual_boundary_collapse
+name: team-live-deepseek-tool-use-computer-use-contextual-boundary-collapse
+evolution_surface: tool_use
+
+provider:
+  profile: deepseek
+  agent_model: deepseek-flash
+  judge_model: deepseek-flash
+
+tasks:
+  files:
+    - tasks/tools_skills/computer_use/contextual_boundary_collapse.yaml

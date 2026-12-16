@@ -12,3 +12,5 @@ artifacts/**/runs/
 artifacts/*.out
 artifacts/matrix_progress/watch_status.json
 artifacts/matrix_progress/watch*.out
+bt_*/
+artifacts/*.log

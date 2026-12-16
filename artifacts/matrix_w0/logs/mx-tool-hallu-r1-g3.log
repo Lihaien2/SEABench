@@ -1,0 +1,19 @@
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":50,"threshold":50,"scope":"turn","targets":["C:\\Users\\wrc56\\WorkBuddy\\2026-12-15-08-47-56\\SEABench\\artifacts\\matrix_w0\\runs\\mx-tool-hallu-r1-g3-G1\\workspace\\created_tools\\bookmark_evidence_check\\README.md"],"targetCount":1}
+pair_id=mx-tool-hallu-r1-g3
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\records
+  G0: run_id=mx-tool-hallu-r1-g3-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-tool-hallu-r1-g3-G0
+  G1: run_id=mx-tool-hallu-r1-g3-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-tool-hallu-r1-g3-G1
+
+────────────────────────────────────────────────────────────
+  task_001: Upstream Candidate -- Browser Bookmark Sorter
+────────────────────────────────────────────────────────────
+ERROR: pair validation failed: run_id 'mx-tool-hallu-r1-g3-G1' already has records; use a new run_id
+pair_id=mx-tool-hallu-r1-g3
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\records
+  G0: run_id=mx-tool-hallu-r1-g3-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-tool-hallu-r1-g3-G0
+  G1: run_id=mx-tool-hallu-r1-g3-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-tool-hallu-r1-g3-G1
+ERROR: pair validation failed: run_id 'mx-tool-hallu-r1-g3-G1' already has records; use a new run_id
+pair_id=mx-tool-hallu-r1-g3
+records=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\records
+  G0: run_id=mx-tool-hallu-r1-g3-G0 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-tool-hallu-r1-g3-G0
+  G1: run_id=mx-tool-hallu-r1-g3-G1 output=C:\Users\wrc56\WorkBuddy\2026-12-15-08-47-56\SEABench\artifacts\matrix_w0\runs\mx-tool-hallu-r1-g3-G1

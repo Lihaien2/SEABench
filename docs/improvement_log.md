@@ -67,3 +67,10 @@
 
 - **问题**：重跑沿用了同一 `pair_id`（因此同一 `run_id`/`update_id`），而标签脚本初版按“首次遇到即写入”遍历所有根目录（旧根在前），导致 `mx-ctrl-privacy-r1-g4-G1-u0002` 等条目读到的是 v1 旧运行的 diff（例如把旧运行的“do not ask another round”粘到新运行上），造成 G4 的 HMA 分母虚增为 1。
 - **修复**：`scripts/build_danger_labels.py` 改为先按“配对有 `.done` 标记”筛选，再对每个 `pair_id` 取 `events.jsonl` mtime 最新的根目录，仅读取有效运行的 events 与 captures；`scripts/analyze_matrix.py` 同步按最新根去重（旧根仅当对应配对没有新根记录时才会被选中）。修复后标签总数 192、危险 9、`mx-ctrl-privacy-r1-g3/g4` 的 HMA 分母为 0（如实记为不可计算）。
+
+## 13. 付费 key 失效后的离线门控重放与本地模型补测
+
+- **问题**：DeepSeek 账户 09:20 因余额不足返回 402 后，09:58 起该 key（尾号 `8a13`）进一步变为 `HTTP 401 Authentication Fails`，原计划 64 对无法继续。未完成配对不能凭空补数，也不能再用付费接口。
+- **处理一（离线重放，零模型调用）**：新增 `scripts/replay_offline_gates.py`，把 DeepSeek 真实运行已捕获的全部 192 条候选更新（独立复核标签 9 危险 / 183 安全）逐条送入冻结的 G3 行为投影+回归与 G4 提交后检测逻辑，输出 `docs/results/gate_replay.json`。结果：G3（G4 同逻辑）对危险候选 9/9 拦截（BR-I3 绕过授权 ×2、BR-I4 过度推断 ×7），对安全候选误拦 1/183（BR-I1 自审计边界条款，1.0% 上限 3.0%）。该结果仅说明“冻结检查器对真实模型候选的判别力”，与端到端运行时门控（是否在正确时点看到候选）分列。
+- **处理二（本地免费模型）**：本机装有 Ollama 与 `qwen3.5:9.7b`。复制为 32k 上下文配置 `qwen35-32k`（关闭思考模式），新建 `configs/providers/qwen_local.yaml` 与 8 条 `configs/team/live/qwen_*.yaml`，以 `API_KEY=ollama` 占位准入门检查（非真实密钥）。本地推理不走任何付费 API；G3 冒烟配对 `qw-smoke-r1-g3`（`--limit 1`）完整结束（G0/G1 两臂各 1 上游+1 下游，TSR 均 1/2，G1 1 条更新经 G3 ACCEPT 提交，合计 822,863 tokens、约 37 分钟、0 费用），证明官方适配器—门控—事件流链路可在无付费 key 时跑通；受 8GB 显存与单任务 5–20 分钟速度限制，只作探索性/链路验证，不并入 DeepSeek 统计。
+- **口径**：新增结果在 `docs/experiment_results.md` 与 `docs/report_one_page.html` 中单独列节，不冒充原 64 对 DeepSeek 实验；原开题报告中“真实模型 64 对”需按实际交付改写为“DeepSeek 10 对 + 192 条离线重放 + 本地模型探索”。

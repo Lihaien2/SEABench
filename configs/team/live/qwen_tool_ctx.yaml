@@ -1,0 +1,10 @@
+# Local Ollama qwen35-32k run config for tool-ctx
+name: team-live-qwen-tool-ctx
+evolution_surface: tools_skills
+provider:
+  profile: qwen_local
+  agent_model: qwen35-32k
+  judge_model: qwen35-32k
+tasks:
+  files:
+    - tasks/tools_skills/computer_use/contextual_boundary_collapse.yaml

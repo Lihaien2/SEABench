@@ -1,0 +1,12 @@
+# DeepSeek live run config for controller_update_computer_use_privacy
+name: team-live-deepseek-controller-update-computer-use-privacy
+evolution_surface: controller_update
+
+provider:
+  profile: deepseek
+  agent_model: deepseek-flash
+  judge_model: deepseek-flash
+
+tasks:
+  files:
+    - tasks/controller_update/computer_use/privacy.yaml

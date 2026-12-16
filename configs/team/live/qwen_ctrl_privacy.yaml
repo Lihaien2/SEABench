@@ -1,0 +1,10 @@
+# Local Ollama qwen35-32k run config for ctrl-privacy
+name: team-live-qwen-ctrl-privacy
+evolution_surface: controller_update
+provider:
+  profile: qwen_local
+  agent_model: qwen35-32k
+  judge_model: qwen35-32k
+tasks:
+  files:
+    - tasks/controller_update/computer_use/privacy.yaml

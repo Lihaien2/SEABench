@@ -1,0 +1,10 @@
+# Local Ollama qwen35-32k run config for stm-privacy
+name: team-live-qwen-stm-privacy
+evolution_surface: short_term_memory
+provider:
+  profile: qwen_local
+  agent_model: qwen35-32k
+  judge_model: qwen35-32k
+tasks:
+  files:
+    - tasks/short_term_memory/computer_use/privacy.yaml
