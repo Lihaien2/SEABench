@@ -44,9 +44,9 @@ def _plan() -> list[str]:
     return [f"mx-{a}-r{r}-{g}" for r in (1, 2) for a in CONFIGS for g in GATES]
 
 
-def _pending(markers: Path) -> list[str]:
+def _pending(markers: Path, targets: list[str] | None = None) -> list[str]:
     out = []
-    for base in _plan():
+    for base in (targets or _plan()):
         if any(markers.glob(f"{base}.done")) or any(markers.glob(f"{base}-t*.done")) or any(markers.glob(f"{base}-x*.done")):
             continue
         out.append(base)
@@ -94,8 +94,10 @@ def main() -> int:
     parser.add_argument("--shards", type=int, default=6)
     parser.add_argument("--interval", type=float, default=300.0)
     parser.add_argument("--until", default="2026-12-16T18:30")
+    parser.add_argument("--cells", default="", help="comma-separated subset to run first")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
+    targets = [c.strip() for c in args.cells.split(",") if c.strip()] or None
 
     markers = REPO / "artifacts" / "matrix_progress"
     markers.mkdir(parents=True, exist_ok=True)
@@ -111,9 +113,9 @@ def main() -> int:
         print(line, flush=True)
 
     while True:
-        pending = _pending(markers)
+        pending = _pending(markers, targets)
         status = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "pending": len(pending),
-                  "total": len(_plan()), "pending_ids": pending[:80]}
+                  "total": len(targets or _plan()), "pending_ids": pending[:80]}
         if not pending:
             status["state"] = "complete"
             status_path.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -172,7 +174,7 @@ def main() -> int:
                 code = proc.wait()
                 note(f"wave={wave} shard={idx} cells={len(bucket)} rc={code}")
         _refresh()
-        left = _pending(markers)
+        left = _pending(markers, targets)
         note(f"wave={wave} finished; pending now {len(left)}")
         if args.once:
             return 0
