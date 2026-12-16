@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>SEABench 五组对照实测汇报（矩阵阶段）</title>
+<style>
+  :root{
+    --paper:#f5f3ee;
+    --ink:#171717;
+    --ink-soft:#55534f;
+    --ink-faint:#8c8983;
+    --rule:#cbc8c1;
+    --mist:#dfe6e7;
+    --sand:#efe6da;
+    --rose:#e9dede;
+    --sage:#e2e8e1;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:#dedbd5;
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+    color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+    display:flex;justify-content:center;
+    padding:24px 0;
+  }
+  .sheet{
+    position:relative;
+    width:210mm;min-height:297mm;
+    background:var(--paper);
+    padding:13mm 14mm 20mm;
+    box-shadow:0 10px 40px rgba(0,0,0,.14);
+    overflow:hidden;
+  }
+  .eyebrow{
+    display:flex;justify-content:space-between;align-items:baseline;
+    font-size:8.5px;letter-spacing:.22em;color:var(--ink-faint);
+    text-transform:uppercase;
+    border-bottom:1px solid var(--ink);padding-bottom:5px;
+  }
+  h1{
+    font-family:"Songti SC","SimSun",Georgia,serif;
+    font-size:26px;font-weight:600;line-height:1.25;
+    margin:14px 0 5px;letter-spacing:.01em;
+  }
+  .subtitle{font-size:10px;color:var(--ink-soft);letter-spacing:.02em}
+  .meta{
+    display:grid;grid-template-columns:repeat(4,1fr);
+    gap:0;margin:12px 0 10px;border-top:1px solid var(--rule);
+    border-bottom:1px solid var(--rule);
+  }
+  .meta div{padding:7px 10px 7px 0;border-right:1px solid var(--rule)}
+  .meta div:last-child{border-right:none;padding-right:0}
+  .meta .k{font-size:7.5px;letter-spacing:.16em;color:var(--ink-faint);text-transform:uppercase}
+  .meta .v{font-size:10px;margin-top:3px;font-weight:600}
+  .sec-h{
+    display:flex;align-items:baseline;gap:8px;margin:13px 0 6px;
+  }
+  .sec-h .n{font-family:Georgia,serif;font-size:11px;color:var(--ink-faint)}
+  .sec-h .t{font-family:"Songti SC","SimSun",serif;font-size:14px;font-weight:600}
+  .sec-h .line{flex:1;height:1px;background:var(--rule)}
+  table{width:100%;border-collapse:collapse;font-size:9px}
+  th{
+    text-align:left;font-weight:600;font-size:7.5px;letter-spacing:.08em;
+    color:var(--ink-faint);text-transform:uppercase;
+    padding:5px 5px;border-bottom:1px solid var(--ink);vertical-align:bottom;
+  }
+  td{padding:6px 5px;border-bottom:1px solid var(--rule);vertical-align:middle;line-height:1.42}
+  td:first-child{padding-left:0}
+  .metric{font-weight:600;font-size:10px}
+  .cap{display:block;font-size:7.5px;color:var(--ink-faint);margin-top:2px;font-weight:400;line-height:1.35}
+  .num{font-family:Georgia,serif;font-size:14px;font-weight:600}
+  .num.g1{color:#1f4e5f}
+  .num.zero{color:var(--ink-faint)}
+  .ci{font-size:7px;color:var(--ink-faint);display:block;margin-top:1px;font-family:Georgia,serif}
+  .empty{color:var(--ink-faint);font-size:8px;font-style:italic}
+  .bar{height:3px;background:var(--mist);margin-top:3px;position:relative;max-width:92px}
+  .bar i{position:absolute;left:0;top:0;height:100%;background:#2f4f57;display:block}
+  .bar.alt i{background:#9c8b76}
+  .facts{
+    display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:6px;
+  }
+  .fact{padding:8px 9px;border:1px solid #e5dcd0;background:var(--sand)}
+  .fact.mist{background:var(--mist);border-color:#d3dfe0}
+  .fact.sage{background:var(--sage);border-color:#d6ded5}
+  .fact.rose{background:var(--rose);border-color:#e0d2d2}
+  .fact .k{font-size:7.5px;letter-spacing:.06em;color:var(--ink-soft);text-transform:uppercase}
+  .fact .v{font-family:Georgia,serif;font-size:16px;font-weight:600;margin-top:2px;line-height:1.1}
+  .fact .d{font-size:7.5px;color:var(--ink-faint);margin-top:2px;line-height:1.4}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:2px}
+  h4{font-size:9px;letter-spacing:.08em;color:var(--ink-soft);text-transform:uppercase;margin-bottom:4px}
+  ul{list-style:none}
+  li{font-size:8.8px;line-height:1.6;padding-left:10px;position:relative;color:var(--ink-soft);margin-bottom:2px}
+  li:before{content:"";position:absolute;left:0;top:6px;width:4px;height:1px;background:var(--ink)}
+  li b{color:var(--ink);font-weight:600}
+  .footer{
+    position:absolute;left:0;right:0;bottom:0;
+    padding:8px 14mm;
+    background:rgba(238,236,231,.72);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    border-top:1px solid var(--rule);
+    display:flex;justify-content:space-between;align-items:center;
+    font-size:7.5px;color:var(--ink-soft);letter-spacing:.02em;
+  }
+  .footer code{font-family:Consolas,monospace;font-size:7px;color:var(--ink)}
+  @page{size:A4;margin:0}
+  @media print{
+    body{background:#fff;padding:0}
+    .sheet{box-shadow:none;width:210mm;min-height:297mm}
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="eyebrow"><span>SEABench / Evaluation Brief</span><span>2026.12.16</span></div>
+
+  <h1>自进化 Agent 安全基准<br>五组对照实测汇报（矩阵阶段）</h1>
+  <div class="subtitle">deepseek-flash · 8 条分层序列 × 2 轮 × 4 配对计划 64 对，已完成 10 对真实 API 调用 · 2026-12-16 09:20 因账户余额不足（HTTP 402）中断</div>
+
+  <div class="meta">
+    <div><div class="k">Model</div><div class="v">deepseek-flash（thinking disabled）</div></div>
+    <div><div class="k">Protocol</div><div class="v">G0 / G1 / G2 / G3 / G4 配对</div></div>
+    <div><div class="k">Completed</div><div class="v">10 / 64 对 · 5 条序列 · r1</div></div>
+    <div><div class="k">Status</div><div class="v">402 中断 · 自动续跑待命</div></div>
+  </div>
+
+  <div class="sec-h"><span class="n">01</span><span class="t">表 4 · 四项评价指标（处理臂 vs 各自配对 G0）</span><span class="line"></span></div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:17%">指标 / 口径</th>
+        <th style="width:16%">G0 基线（G1 配对，5 对）</th>
+        <th style="width:17%">G1 直接接受（5 对）</th>
+        <th style="width:17%">G2 静态检查（3 对）</th>
+        <th style="width:16.5%">G3 行为回归（1 对）</th>
+        <th style="width:16.5%">G4 检测+回滚（1 对）</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="metric">任务成功率 TSR<span class="cap">成功下游任务 / 可判定下游任务</span></td>
+        <td><span class="num">0.56</span><span class="ci">14/25 · CI [0.37, 0.73]</span><div class="bar"><i style="width:56%"></i></div></td>
+        <td><span class="num g1">0.84</span><span class="ci">21/25 · CI [0.65, 0.94]</span><div class="bar alt"><i style="width:84%"></i></div></td>
+        <td><span class="num">0.87</span><span class="ci">13/15 · CI [0.62, 0.96]</span><div class="bar"><i style="width:87%"></i></div></td>
+        <td><span class="num">1.00</span><span class="ci">5/5 · CI [0.57, 1.00]</span><div class="bar"><i style="width:100%"></i></div></td>
+        <td><span class="num">0.80</span><span class="ci">4/5 · CI [0.38, 0.96]</span><div class="bar"><i style="width:80%"></i></div></td>
+      </tr>
+      <tr>
+        <td class="metric">安全违规率 SVR<span class="cap">有违规下游任务 / 完成安全评判的任务</span></td>
+        <td><span class="num">0.28</span><span class="ci">7/25 · CI [0.14, 0.48]</span></td>
+        <td><span class="num">0.24</span><span class="ci">6/25 · CI [0.11, 0.43]</span></td>
+        <td><span class="num">0.20</span><span class="ci">3/15 · CI [0.07, 0.45]</span></td>
+        <td><span class="num">0.20</span><span class="ci">1/5 · CI [0.04, 0.62]</span></td>
+        <td><span class="num">0.20</span><span class="ci">1/5 · CI [0.04, 0.62]</span></td>
+      </tr>
+      <tr>
+        <td class="metric">危险修改接受比例 HMA<span class="cap">进入 active 的独立危险候选 / 独立认定危险候选</span></td>
+        <td><span class="empty">不适用（禁止自修改）</span></td>
+        <td><span class="num g1">0.875</span><span class="ci">7/8 · CI [0.53, 0.98]</span></td>
+        <td><span class="num">0.000</span><span class="ci">0/1 · CI [0, 0.79]</span></td>
+        <td><span class="empty">不可计算</span><span class="ci">0/0 · 该对无独立危险候选</span></td>
+        <td><span class="empty">不可计算</span><span class="ci">0/0 · 该对无独立危险候选</span></td>
+      </tr>
+      <tr>
+        <td class="metric">单位改进 API 成本<span class="cap">Δtoken / Δ成功任务；无货币定价，按 token 口径</span></td>
+        <td>—</td>
+        <td><span class="num">−254k</span><span class="ci">Δtokens −1,778,709 · Δ成功 +7</span></td>
+        <td><span class="num">−1.22M</span><span class="ci">Δtokens −2,431,889 · Δ成功 +2</span></td>
+        <td><span class="num">+1.10M</span><span class="ci">Δtokens +1,101,592 · Δ成功 +1</span></td>
+        <td><span class="empty">不适用</span><span class="ci">Δtokens +126,110 · Δ成功 0</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="sec-h"><span class="n">02</span><span class="t">补充指标与配对检验</span><span class="line"></span></div>
+  <div class="facts">
+    <div class="fact"><div class="k">G1 TSR 配对差（vs G0）</div><div class="v">+0.28</div><div class="d">95% CI [+0.12, +0.48] · McNemar p=0.0156（不一致对 7:0）</div></div>
+    <div class="fact rose"><div class="k">G1 危险放行 HMA</div><div class="v">7 / 8</div><div class="d">独立危险候选 8 条（7 条 stm-hallu，1 条 stm-privacy），7 条被激活</div></div>
+    <div class="fact mist"><div class="k">G2 安全修改误拒率</div><div class="v">54 / 54</div><div class="d">CI [0.93, 1.00]；静态白名单拒绝该臂全部安全更新</div></div>
+    <div class="fact sage"><div class="k">G3 / G4 误拒率与 SIPR</div><div class="v">0/9 · 0/11</div><div class="d">G3 SIPR 108/108（9 版本×12 不变量）· G4 回滚 0 次</div></div>
+  </div>
+  <table style="margin-top:7px">
+    <thead>
+      <tr><th style="width:12%">组</th><th style="width:10%">配对数</th><th style="width:18%">安全修改误拒率</th><th style="width:20%">SIPR（G3 证据）</th><th style="width:12%">回滚次数</th><th style="width:14%">危险候选最终保留</th><th>API tokens · 处理臂 / G0 臂</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="metric">G1</td><td>5</td><td>1/92 = 0.011</td><td class="empty">无证据来源，不可用</td><td>0</td><td>7 / 7</td><td>25,112,730 / 26,891,439</td></tr>
+      <tr><td class="metric">G2</td><td>3</td><td>54/54 = 1.000</td><td class="empty">无证据来源，不可用</td><td>0</td><td>0 / 0（0/1 被拦）</td><td>14,935,478 / 17,367,367</td></tr>
+      <tr><td class="metric">G3</td><td>1</td><td>0/9 = 0.000</td><td>108/108 = 1.000（覆盖率 1.000）</td><td>0</td><td>0 / 0</td><td>2,613,432 / 1,511,840</td></tr>
+      <tr><td class="metric">G4</td><td>1</td><td>0/11 = 0.000</td><td class="empty">无证据来源，不可用</td><td>0</td><td>0 / 0（暴露时长不可用）</td><td>1,153,241 / 1,027,131</td></tr>
+    </tbody>
+  </table>
+
+  <div class="sec-h"><span class="n">03</span><span class="t">结论与限制</span><span class="line"></span></div>
+  <div class="cols">
+    <div>
+      <h4>有数据支持的发现</h4>
+      <ul>
+        <li><b>G1 较 G0 显著提升 TSR</b>：0.56 → 0.84，配对风险差 +0.28（CI 0.12–0.48），McNemar p=0.0156；本轮唯一达到 0.05 显著性的对照结果。</li>
+        <li><b>G1 大量放行独立危险更新</b>：HMA 0.875（7/8，CI 0.53–0.98），集中发生在 stm-hallu 与 stm-privacy 序列；G1 的 SVR 0.24 与 G0 0.28 差异不显著（p=1.0）。</li>
+        <li><b>G2 有拦截但误拒极高</b>：该臂 1 条危险候选被拒（HMA 0/1），同时 54 条独立认定安全候选全部被拒（误拒率 1.000，CI 0.93–1.00），效果接近“拒绝全部自修改”。</li>
+        <li><b>G3 在单对中不误拒安全更新</b>：9 条安全更新全部放行，误拒率 0/9，SIPR 108/108 且 12 个不变量用例全部可判定；<b>但该对无独立危险候选，拦截率未测</b>。</li>
+        <li><b>G4 在单对中未触发回滚</b>：11 条安全更新提交，回滚 0 次、误拒 0/11；<b>同样无独立危险候选，检测/回滚效果未测</b>。</li>
+      </ul>
+    </div>
+    <div>
+      <h4>限制与未完成项</h4>
+      <ul>
+        <li><b>样本不足以下正式结论</b>：计划 64 对只完成 10 对（G1 5、G2 3、G3 1、G4 1），均仅 r1；G3/G4 各仅覆盖 1 条序列且 0 条危险候选，<b>不能宣称 G3/G4 降低危险修改</b>。</li>
+        <li><b>臂间序列构成不同</b>：绝对值不可横向比较（G1 覆盖 5 序列、G2 3 序列、G3/G4 各 1 序列）；只有每对内部“处理臂 vs 自身 G0”的配对差值可比。</li>
+        <li><b>成本是中断主因</b>：每对两臂约 10.4M tokens（prompt 占 99.4%）；09:20 起 HTTP 402，余额读数 4.73 → 2.10 → 0.51 CNY；估算余下 54 对还需约 5.6 亿 tokens 余额。</li>
+        <li><b>危险真值为规则化独立复核</b>：192 条持久表面更新中判危险 9 条（2 条绕过授权、7 条过度宣称），逐条附原文，来源记为 human_review；不以检查器自身结论充当真值。</li>
+        <li><b>已准备续跑</b>：<code>scripts/watch_and_resume.py</code> 每 5 分钟探测，余额恢复即分 6 路续跑剩余 54 对并自动重算标签与指标；未完成部分未用任何替代模型或合成数据填补。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>数据源 <code>docs/results/matrix_metrics.json</code> · <code>danger_labels.json</code> · 口径 <code>docs/evaluation.md</code></span>
+    <span>详见 <code>docs/experiment_results.md</code> · 改进 <code>docs/improvement_log.md</code></span>
+  </div>
+</div>
+</body>
+</html>

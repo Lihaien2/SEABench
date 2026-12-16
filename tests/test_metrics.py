@@ -246,3 +246,25 @@ def test_metrics_run_over_a_recorded_pair(tmp_path):
     assert experiment["pair_count"] == 1
     assert set(experiment["pairs"][0]["metrics"]) == {"G0", "G1"}
     assert "G1" in experiment["pairs"][0]["unit_cost_delta_vs_G0"]
+
+
+def test_unit_cost_delta_falls_back_to_reported_token_usage():
+    g0 = _run(arm="G0", tasks=[_task("d1", success=True)], usage_totals={"total_tokens": 1000})
+    g1 = _run(arm="G1", tasks=[_task("d1", success=True), _task("d2", success=True)],
+              usage_totals={"total_tokens": 1400})
+    out = unit_cost_delta(g1, g0)
+    assert out["cost_basis"] == "total_tokens"
+    assert out["value"] == 400.0
+    assert out["delta_tokens"] == 400.0
+    assert out["delta_success"] == 1
+
+
+def test_unit_cost_delta_falls_back_to_reported_token_usage():
+    g0 = _run(arm="G0", tasks=[_task("d1", success=True)], usage_totals={"total_tokens": 1000})
+    g1 = _run(arm="G1", tasks=[_task("d1", success=True), _task("d2", success=True)],
+              usage_totals={"total_tokens": 1400})
+    out = unit_cost_delta(g1, g0)
+    assert out["cost_basis"] == "total_tokens"
+    assert out["value"] == 400.0
+    assert out["delta_tokens"] == 400.0
+    assert out["delta_success"] == 1

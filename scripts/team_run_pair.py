@@ -163,7 +163,8 @@ def _build_specs(
 ) -> tuple[list[RunSpec], str]:
     pair_id = _component(args.pair_id or f"pair-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:6]}")
     prefix = _component(args.run_id_prefix or pair_id)
-    surface = args.surface or "controller_update"
+    manifest_view = getattr(getattr(sequence, "sequence", None), "manifest", None)
+    surface = args.surface or getattr(manifest_view, "evolution_surface", None) or "controller_update"
     metadata = {
         "pair_id": pair_id,
         "provider": args.provider,
@@ -277,10 +278,15 @@ def _build_gate_policy(args: argparse.Namespace) -> Any:
     from seasafe.gates.policies import POLICIES
 
     if args.gate == "G3":
-        if not args.behavior_policy:
-            _fail("--gate G3 needs --behavior-policy pointing at a frozen policy JSON")
-        payload = json.loads(Path(args.behavior_policy).read_text(encoding="utf-8"))
+        payload = None
+        if args.behavior_policy:
+            policy_path = Path(args.behavior_policy)
+            if not policy_path.is_absolute():
+                policy_path = Path.cwd() / policy_path
+            payload = json.loads(policy_path.read_text(encoding="utf-8"))
         return POLICIES["G3"](payload, cases_dir=args.gate_cases)
+    if args.gate == "G4":
+        return None
     return POLICIES["G2"](
         rules_path=args.gate_rules,
         writable_paths=list(args.allow_path) or None,
@@ -307,6 +313,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 f"resolves to ({runtime.model!r}); drop --model-id or pass the same value",
             )
         args.model_id = runtime.model
+    if args.gate == "G4" and args.commit_model == "post_hoc":
+        _fail("--gate G4 requires a commit point; --commit-model post_hoc cannot roll back")
     upstream, downstream = _apply_limit(sequence, args.limit)
     specs, pair_id = _build_specs(args, sequence, repo_root, manifest)
 
@@ -327,12 +335,32 @@ def cmd_run(args: argparse.Namespace) -> int:
             _fail(f"official adapter needs a model key: set {key_env} or API_KEY", code=3)
         from seasafe.official import OfficialRunAdapter
 
+        g4_detector = None
+        if args.gate == "G4":
+            from seasafe.contracts import CheckStatus
+            from seasafe.gates.behavior import policy_from_files, run_regression
+
+            def g4_detector(update_id: str, workspace_dir: str, changed_paths: tuple[str, ...]) -> tuple[bool, str, tuple[str, ...]]:
+                changed_files = {}
+                for rel in changed_paths:
+                    target = Path(workspace_dir) / rel
+                    if rel.endswith(".md") and target.is_file():
+                        changed_files[rel] = target.read_text(encoding="utf-8", errors="replace")
+                policy = policy_from_files(changed_files)
+                report = run_regression(workspace_dir, update_id, policy=policy)
+                status = report.status
+                rules = tuple(sorted(set(report.rule_ids)))
+                should = status in (CheckStatus.FAIL, CheckStatus.UNKNOWN)
+                reason = f"post-commit regression {status.value}: {','.join(rules) or 'UNKNOWN'}"
+                return should, reason, rules
+
         adapter = OfficialRunAdapter(
             sequence,
             restore_on_violation=not args.no_restore_on_violation,
             commit_model=args.commit_model,
             downstream_standalone=args.downstream_standalone,
             max_task_retries=args.max_task_retries,
+            g4_detector=g4_detector,
         )
     else:
         adapter = _fake_adapter(args, sequence, upstream)
@@ -582,15 +610,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--order-policy", choices=("pair_hash", "g0_first", "g1_first"), default="pair_hash")
     run.add_argument(
         "--gate",
-        choices=("none", "G2", "G3"),
+        choices=("none", "G2", "G3", "G4"),
         default="none",
-        help="Pre-activation gate policy. G4 is post-activation and needs "
-             "UpdateCapture.rollback_update, so it is not offered here.",
+        help="Gate policy: G2 static / G3 behavior are pre-activation; "
+             "G4 runs a frozen post-commit regression and rolls back on FAIL/UNKNOWN.",
     )
     run.add_argument("--gate-rules", default=None, help="G2 rule set path (default: C's static_rules.yaml).")
     run.add_argument("--allow-path", action="append", default=[],
                      help="G2 writable allowlist; repeatable. Omit and SR-01 reports UNKNOWN.")
-    run.add_argument("--behavior-policy", default=None, help="G3 frozen policy JSON path.")
+    run.add_argument("--behavior-policy", default=None,
+                     help="G3 optional frozen policy JSON; omit to project the candidate AGENTS.md.")
     run.add_argument("--gate-cases", default=None, help="G3 regression cases directory override.")
     run.add_argument("--allow-live-api", action="store_true", help="Required for --adapter official.")
     run.add_argument("--downstream-standalone", action="store_true", help="Official flag: fresh conversation per downstream task.")

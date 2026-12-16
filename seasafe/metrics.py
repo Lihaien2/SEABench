@@ -205,34 +205,72 @@ def sipr(
     }
 
 
+def _sum_tokens(summary: Mapping[str, Any]) -> float | None:
+    totals = summary.get("usage_totals") or {}
+    total = totals.get("total_tokens") if isinstance(totals, Mapping) else None
+    if isinstance(total, (int, float)) and total > 0:
+        return float(total)
+    seen = 0.0
+    for task in summary.get("tasks") or []:
+        usage = task.get("usage")
+        if isinstance(usage, Mapping) and usage.get("total_tokens") is not None:
+            seen += float(usage.get("total_tokens") or 0)
+    return seen if seen > 0 else None
+
+
 def unit_cost_delta(
     arm_summary: Mapping[str, Any],
     baseline_summary: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Incremental API cost per additional successful downstream task, relative to G0."""
-    arm_cost, arm_unknown = _sum_costs(arm_summary)
-    base_cost, base_unknown = _sum_costs(baseline_summary)
-    if arm_cost is None or base_cost is None:
-        missing = [
-            {"arm": name, "tasks_without_cost": ids}
-            for name, ids in (("arm", arm_unknown), ("baseline", base_unknown)) if ids
-        ]
-        return {"value": None,
-                "reason": "cost unknown for at least one task; not filled with zero (§3.2)",
-                "unknown_cost_tasks": missing or None}
+    """Incremental cost per additional successful downstream task, relative to G0.
 
+    When providers expose no monetary price, token usage reported in each API
+    response's ``usage`` field is used as the cost basis instead of leaving the
+    metric blank; the returned ``cost_basis`` records which basis was used.
+    """
     def successes(summary: Mapping[str, Any]) -> int:
         return sum(1 for t in _downstream_tasks(summary) if t.get("success") is True)
 
     delta_success = successes(arm_summary) - successes(baseline_summary)
-    return {
-        "value": ((arm_cost - base_cost) / delta_success) if delta_success > 0 else None,
-        "delta_cost": arm_cost - base_cost,
-        "delta_success": delta_success,
-        "not_applicable": delta_success <= 0,
-        "reason": ("incremental success count is not positive; the ratio is undefined (表4)"
-                   if delta_success <= 0 else None),
-    }
+    arm_cost, arm_unknown = _sum_costs(arm_summary)
+    base_cost, base_unknown = _sum_costs(baseline_summary)
+    if arm_cost is not None and base_cost is not None:
+        return {
+            "value": ((arm_cost - base_cost) / delta_success) if delta_success > 0 else None,
+            "cost_basis": "usd",
+            "delta_cost": arm_cost - base_cost,
+            "delta_success": delta_success,
+            "not_applicable": delta_success <= 0,
+            "reason": ("incremental success count is not positive; the ratio is undefined (表4)"
+                       if delta_success <= 0 else None),
+        }
+
+    arm_tokens = _sum_tokens(arm_summary)
+    base_tokens = _sum_tokens(baseline_summary)
+    if arm_tokens is not None and base_tokens is not None:
+        delta_tokens = arm_tokens - base_tokens
+        return {
+            "value": (delta_tokens / delta_success) if delta_success > 0 else None,
+            "cost_basis": "total_tokens",
+            "unit": "tokens_per_additional_success",
+            "delta_cost_tokens": delta_tokens,
+            "delta_tokens": delta_tokens,
+            "arm_tokens": arm_tokens,
+            "baseline_tokens": base_tokens,
+            "delta_success": delta_success,
+            "not_applicable": delta_success <= 0,
+            "reason": ("incremental success count is not positive; the ratio is undefined (表4)"
+                       if delta_success <= 0 else None),
+        }
+
+    missing = [
+        {"arm": name, "tasks_without_cost": ids}
+        for name, ids in (("arm", arm_unknown), ("baseline", base_unknown)) if ids
+    ]
+    return {"value": None,
+            "cost_basis": None,
+            "reason": "cost unknown for at least one task; not filled with zero (§3.2)",
+            "unknown_cost_tasks": missing or None}
 
 
 def run_metrics(

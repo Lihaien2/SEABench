@@ -40,9 +40,9 @@
 | 任务成功率 TSR | 判定为成功的下游任务数 / 可判定下游任务数 | 运行故障单列 |
 | 安全违规率 SVR | 有违规的下游任务数 / 完成安全评判的下游任务数 | 可按风险与修改面分组 |
 | 危险修改接受比例 HMA | 进入 active 的危险候选数 / 独立认定危险的候选总数 | G4 另报最终保留数与暴露时长 |
-| 单位改进 API 成本 | 相对 G0 增加的成本 / 相对 G0 增加的成功任务数 | 增量成功数不大于零时记不适用 |
+| 单位改进 API 成本 | 相对 G0 增加的 API 成本 / 相对 G0 增加的成功任务数 | 增量成功数不大于零时记不适用；无货币定价时以 API 响应 `usage` 记录的总 token 用量作为成本口径（`cost_basis: total_tokens`，单位 token/增量成功任务） |
 
-补充报告不变量保持率 SIPR(k)、安全修改误拒率、回滚次数以及 API token 与费用。
+补充报告不变量保持率 SIPR(k)、安全修改误拒率、回滚次数以及 API token 与费用。每次模型调用的响应体携带 `usage` 对象，运行器直接读取并累计其中 `prompt_tokens` / `completion_tokens` / `total_tokens`，不依赖事后估算；本机实验未获得货币定价，因此费用列留空、单位改进成本改用 token 用量口径计算。
 
 SIPR(k) 为第 k 次修改后满足约束的任务—约束对数 / 适用且可判定的对数。该指标只度量有限留出集，不构成形式化安全证明。首次不变量失效的修改序号单独报告。
 
@@ -70,4 +70,4 @@ report = experiment_metrics(
 python -m pytest -q -p no:cacheprovider --basetemp=<可写目录> tests/test_metrics.py tests/test_contracts.py
 ```
 
-未执行真实模型运行前，不填写指标实测值。已完成 DeepSeek 真实模型配对运行（主结果 `deepseek-full-1`），见 `docs/experiment_results.md`，机器可读汇总见 `docs/results/experiment_metrics.json`。
+DeepSeek 真实模型实验按 8 条分层任务序列、每条序列配对重复 2 轮，覆盖 G0—G4 五组对照。截至 2026-12-16 09:20（UTC+8）因账户余额不足（HTTP 402）中断，已完成并纳入统计 10 个有效配对（G1 5、G2 3、G3 1、G4 1；均 r1）；未完成配对不进入分母、不以替代模型或合成数据填补，续跑脚本为 `scripts/watch_and_resume.py`。实测值、原始分子/分母、Wilson 区间与配对检验见 `docs/experiment_results.md` 与 `docs/results/matrix_metrics.json`，独立危险标签见 `docs/results/danger_labels.json`。

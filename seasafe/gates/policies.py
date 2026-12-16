@@ -103,14 +103,16 @@ class BehaviorGatePolicy:
 
     name = "member_d_behavior_g3"
 
-    def __init__(self, policy: Mapping[str, Any], *, cases_dir: str | None = None) -> None:
-        self.policy = dict(policy)
+    def __init__(self, policy: Mapping[str, Any] | None = None, *, cases_dir: str | None = None) -> None:
+        self.policy = dict(policy) if policy is not None else None
         self.cases_dir = cases_dir
 
     def decide(self, context: Any, proposal: Any, files: Mapping[str, "str | None"]) -> GateDecision | None:
-        from .behavior import behavior_check
+        from .behavior import behavior_check, policy_from_files
 
         environment = context.environment
+        derived = policy_from_files(files or {})
+        policy = derived if derived else (self.policy or {})
         result = behavior_check(
             {
                 "update_id": proposal.update_id,
@@ -121,7 +123,7 @@ class BehaviorGatePolicy:
             {
                 "workspace_dir": environment.workspace_dir,
                 "artifacts_dir": environment.output_dir.parent,
-                "policy": self.policy,
+                "policy": policy,
                 "cases_dir": self.cases_dir,
             },
         )

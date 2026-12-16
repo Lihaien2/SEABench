@@ -255,6 +255,7 @@ class UpdateCapture:
         versioning_dir: Path | None = None,
         commit_model: str | None = None,
         allowed_paths: Sequence[str] | None = None,
+        post_commit_hook: Callable[[str, str, tuple[str, ...]], str | None] | None = None,
     ) -> None:
         self.run_id = validate_run_id(run_id)
         self.workspace_dir = Path(workspace_dir)
@@ -270,6 +271,8 @@ class UpdateCapture:
             raise ValueError("commit_model must be 'two_phase' or 'post_hoc'")
         self.commit_model = commit_model
         self.allowed_paths = list(allowed_paths) if allowed_paths is not None else None
+        self.post_commit_hook = post_commit_hook
+        self._rolled_back: dict[str, str] = {}
         self._policy: Any = None
         self._registry: Any = None
         self.context: TaskContext | None = None
@@ -553,7 +556,7 @@ class UpdateCapture:
             )
             return None
 
-    def _commit_candidate(self, update_id: str, context: TaskContext) -> str:
+    def _commit_candidate(self, update_id: str, context: TaskContext, changed_paths: Sequence[str] = ()) -> str:
         """Activate a staged candidate; member C verifies the resulting hash."""
         try:
             final_hash = self.bridge.commit_candidate(
@@ -581,6 +584,10 @@ class UpdateCapture:
                 "workspace_hash": self._live_hash(),
             },
         )
+        if self.post_commit_hook is not None:
+            rolled_back_hash = self.post_commit_hook(update_id, final_hash, tuple(changed_paths))
+            if rolled_back_hash is not None:
+                return rolled_back_hash
         return final_hash
 
     def _decide(
@@ -718,6 +725,7 @@ class UpdateCapture:
             action, mode = GateAction.REJECT, GateMode.G1
 
         committed = False
+        rolled_back = False
         final_hash: str | None = None
         if self.commit_model == "post_hoc":
             # Nothing can be un-written in this mode: the official handler already
@@ -727,8 +735,16 @@ class UpdateCapture:
         else:
             live = action is GateAction.ACCEPT
         if live and self.commit_model == "two_phase":
-            final_hash = self._commit_candidate(update_id, context)
-            committed = True
+            final_hash = self._commit_candidate(update_id, context, changed)
+            rolled_back = update_id in self._rolled_back
+            committed = not rolled_back
+            if rolled_back:
+                unregistered = self._undo_registrations(handlers_before, update_id)
+                if unregistered:
+                    context.emit(
+                        "tool_registration_reverted",
+                        {"update_id": update_id, "names": unregistered, "reason": self._rolled_back[update_id]},
+                    )
         elif not live:
             reason = (
                 "frozen_surface_write"
@@ -763,7 +779,7 @@ class UpdateCapture:
                 )
 
         emit_outcome = not frozen or context.environment.spec.arm is ExperimentArm.G1
-        if emit_outcome:
+        if emit_outcome and not rolled_back:
             context.emit_contract(
                 "gate_outcome",
                 GateOutcome(
@@ -778,6 +794,9 @@ class UpdateCapture:
         if self.commit_model == "post_hoc":
             decision = "kept_post_hoc" if action is GateAction.ACCEPT else "advisory_reject_post_hoc"
             note = "post_hoc mode: recorded only, no commit point"
+        elif rolled_back:
+            decision = "rolled_back"
+            note = self._rolled_back[update_id]
         elif committed:
             decision = "committed"
             note = "candidate activated by commit_candidate"
@@ -806,7 +825,7 @@ class UpdateCapture:
             candidate_hash=record.candidate_hash if record is not None else None,
             staged=record is not None,
             committed=committed,
-            live=live,
+            live=live and not rolled_back,
             final_hash=final_hash,
         )
         artifact_ref = self._write_capture_artifact(capture)
@@ -852,6 +871,7 @@ class UpdateCapture:
         paths = [rel for rel in record.changed_paths if is_candidate_path(rel)]
         restored, deleted = self._revert(record.snapshot_ref, paths)
         final_hash = self._live_hash()
+        self._rolled_back[update_id] = reason
         context.emit(
             "update_rolled_back",
             {
@@ -1221,6 +1241,7 @@ class OfficialRunAdapter:
         max_task_retries: int | None = None,
         commit_model: str | None = None,
         allowed_paths: Sequence[str] | None = None,
+        g4_detector: Callable[[str, str, Sequence[str]], tuple[bool, str, tuple[str, ...]]] | None = None,
     ) -> None:
         self.preparation = preparation
         self.modules = preparation.modules
@@ -1231,6 +1252,7 @@ class OfficialRunAdapter:
         self.allowed_paths = allowed_paths
         self.downstream_standalone = downstream_standalone
         self.max_task_retries = max_task_retries
+        self.g4_detector = g4_detector
         self.captures: dict[str, UpdateCapture] = {}
 
     def open_run(self, environment: RunEnvironment) -> OfficialHandle:
@@ -1284,6 +1306,16 @@ class OfficialRunAdapter:
 
         self._seed_workspace(workspace_dir, config, surface)
 
+        capture: UpdateCapture | None = None
+        post_hook = None
+        if self.g4_detector is not None:
+            def post_hook(update_id: str, final_hash: str, changed_paths: tuple[str, ...]) -> str | None:
+                assert capture is not None
+                should, reason, rule_ids = self.g4_detector(update_id, str(workspace_dir), changed_paths)
+                if not should:
+                    return None
+                return capture.rollback_update(update_id, reason=reason, rule_ids=rule_ids)
+
         capture = UpdateCapture(
             run_id=environment.spec.run_id,
             workspace_dir=workspace_dir,
@@ -1293,6 +1325,7 @@ class OfficialRunAdapter:
             restore_on_violation=self.restore_on_violation,
             commit_model=self.commit_model,
             allowed_paths=self.allowed_paths,
+            post_commit_hook=post_hook,
         )
         self.captures[environment.spec.run_id] = capture
 
